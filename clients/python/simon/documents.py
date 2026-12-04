@@ -108,8 +108,8 @@ def _read_object(body: bytes) -> dict[str, Any] | None:
 
 
 #: The algorithms version 1 defines (section 2.3).
-V1_ALGORITHMS = ("ed25519", "ml-dsa-65")
-#: The algorithms every server verifies, and so every server document lists; ml-dsa-65 is optional and advertised.
+V1_ALGORITHMS = ("ed25519", "ml-dsa-65", "ml-dsa-87")
+#: The algorithms every server verifies, and so every server document lists; the ML-DSA ones are optional and advertised.
 REQUIRED_ALGORITHMS = ("ed25519",)
 _ALGORITHM_NAME = re.compile(r"[a-z0-9-]+")
 

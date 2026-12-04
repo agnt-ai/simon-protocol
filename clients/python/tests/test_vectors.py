@@ -1,7 +1,7 @@
 """Every section and every case of spec/vectors/v1.json.
 
 Ed25519 signatures are reproduced with every signing path available here: the pure-Python one (opted in)
-always, and ``cryptography`` when it is installed. ML-DSA-65 signatures are hedged, so they are verified,
+always, and ``cryptography`` when it is installed. ML-DSA signatures are hedged, so they are verified,
 not reproduced. Set SIMON_VECTOR_COUNTS=1 to print how many cases of each section passed.
 """
 
@@ -160,7 +160,7 @@ class Keys(VectorCase):
                         with self.subTest(path), patch:
                             self.assertEqual(signer(k["key"]).token, k["key"])
                 else:
-                    self.assertEqual(mldsa_public_key(SEEDS[k["key"]]), k["key"])
+                    self.assertEqual(mldsa_public_key(k["alg"], SEEDS[k["key"]]), k["key"])
                 if "origin" in k:
                     self.assertEqual(server_origin(k["origin"]), k["origin"])
 
@@ -831,14 +831,17 @@ def tearDownModule():
         print(f"{'total':18} {sum(COUNTS.values())}", file=sys.stderr)
 
 
-# ML-DSA-65 key generation (FIPS 204 Algorithms 6, 33, 35), only to check the vector keys from their seeds.
+# ML-DSA key generation (FIPS 204 Algorithms 6, 33, 35), only to check the vector keys from their seeds.
+
+MLDSA_PARAMETERS = {"ml-dsa-65": mldsa.ML_DSA_65, "ml-dsa-87": mldsa.ML_DSA_87}
 
 
-def mldsa_public_key(seed: bytes) -> str:
-    q, k, l_ = mldsa.Q, mldsa.K, mldsa.L
+def mldsa_public_key(alg: str, seed: bytes) -> str:
+    params = MLDSA_PARAMETERS[alg]
+    q, k, l_ = mldsa.Q, params.k, params.l
     expanded = hashlib.shake_256(seed + bytes([k, l_])).digest(128)
     rho, rho_prime = expanded[:32], expanded[32:96]
-    s = [_bounded_poly(rho_prime + r.to_bytes(2, "little")) for r in range(l_ + k)]
+    s = [_bounded_poly(rho_prime + r.to_bytes(2, "little"), params.eta) for r in range(l_ + k)]
     s1_hat = [mldsa._ntt(p) for p in s[:l_]]
     public = bytearray(rho)
     for i in range(k):
@@ -849,20 +852,25 @@ def mldsa_public_key(seed: bytes) -> str:
         t = [(x + e) % q for x, e in zip(mldsa._inverse_ntt([x % q for x in acc]), s[l_ + i], strict=True)]
         t1 = [(c - _centered(c % 8192, 8192)) >> 13 for c in t]
         public += mldsa._pack(t1, 10)
-    return "ml-dsa-65:" + b64url(bytes(public))
+    return f"{alg}:" + b64url(bytes(public))
 
 
 def _centered(r: int, m: int) -> int:
     return r - m if r > m // 2 else r
 
 
-def _bounded_poly(seed: bytes) -> list[int]:
+def _bounded_poly(seed: bytes, eta: int) -> list[int]:
+    """RejBoundedPoly (Algorithm 33) with CoeffFromHalfByte (Algorithm 15)."""
     stream = hashlib.shake_256(seed).digest(1024)
     out = []
     for byte in stream:
         for half in (byte & 15, byte >> 4):
-            if half < 9 and len(out) < mldsa.N:
+            if len(out) == mldsa.N:
+                break
+            if eta == 4 and half < 9:
                 out.append(4 - half)
+            elif eta == 2 and half < 15:
+                out.append(2 - half % 5)
         if len(out) == mldsa.N:
             return out
     raise AssertionError("SHAKE256 stream too short for RejBoundedPoly")
