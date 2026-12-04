@@ -2,7 +2,7 @@
 # The six packed packages (scripts/pack.ts), checked on the Node that runs this script, as a consumer
 # gets them: installed from their tarballs into an empty project (with the MongoDB driver and
 # mongodb-memory-server at the versions of the lockfile, the store's peers), the libraries imported by name
-# through every export, their declarations read by TypeScript, both algorithms signing and verifying, a
+# through every export, their declarations read by TypeScript, every algorithm signing and verifying, a
 # server on MongoDB answering its health check without loading node:sqlite, the `simon-server`, `simon` and
 # `simon-mcp` binaries run, and every package's own suite, the test vectors and the Store contract on
 # MongoDB among them, run against the compiled files.
