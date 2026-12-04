@@ -12,15 +12,16 @@ and independent of it; `ed25519` stays the one algorithm every implementation ha
 - `v1.json` gains cases and changes none of its cases (three descriptions name the new keys and algorithm): the
   keys `dora` (an agent) and `hana` (a principal), key tokens, key lists, a message, a `for` value, a pairing, a
   principal, a succession from an `ml-dsa-65` key to an `ml-dsa-87` one, signature verdicts, a signed request,
-  server and agent documents, a signal, a recovery and an unpairing.
+  server and agent documents, a signal, a recovery and an unpairing; and `mlDsaSignatures`, signatures of the right
+  length that every verifier refuses (c-tilde, message, hint order, padding and counts), for both ML-DSA sets.
 - The library, the reference server and the Python client implement it; the reference server lists it in
   `algorithms`. The largest signature bound is ML-DSA-87's, so the reference server's default bound beside an
   envelope's message grows by 3516 bytes.
 - Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, skip a server
   that does not advertise it: 267 checks, 235 must.
 - Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
-  bytes. Section 2.2 says what a reader does with a step whose algorithm it does not implement: it treats the step
-  as one that does not verify. Section 8 gives the size of ML-DSA request headers, and section 11.2 says what an
+  bytes. Section 2.2 says what a reader does with a step whose algorithm it does not implement: it links nothing
+  through it, and counts it toward a fork when the old key's signature verifies. Section 8 gives the size of ML-DSA request headers, and section 11.2 says what an
   ML-DSA key does not protect.
 - The reference server accepts request headers up to 64 KiB, not Node's default 16 KiB, so an `ml-dsa-87` signed
   send keeps the room `simon-hints` has.

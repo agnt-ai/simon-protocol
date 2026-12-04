@@ -330,6 +330,17 @@ class Signatures(VectorCase):
                 self.assertEqual(verify(mixed["key"], data, c["signature"]), c["verifies"])
 
 
+class MlDsaSignatures(VectorCase):
+    section = "mlDsaSignatures"
+    members = ("message", "cases")
+
+    def test_cases(self):
+        data = signing_bytes("SIMON-MESSAGE", MESSAGES[V["mlDsaSignatures"]["message"]]["message"])
+        for c in V["mlDsaSignatures"]["cases"]:
+            with self.case(c["why"]):
+                self.assertEqual(verify(c["key"], data, c["signature"]), c["verifies"])
+
+
 class Publications(VectorCase):
     section = "publications"
     members = ("post", "feed", "carrierKeys")

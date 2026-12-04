@@ -59,6 +59,7 @@ import {
   readSuccession,
   directoryBytes,
   readDirectoryRecord,
+  verify,
   verifyPairing,
   verifyRecovery,
   isCriticalValue,
@@ -286,7 +287,7 @@ const keyTokens = {
 
 const keyLists = {
   about:
-    'Key lists as documents carry them (section 4), read at now: read is the entries a reader implementing both algorithms keeps, or null when the list makes the document unreadable. At most 32 total entries may be published, including retained revoked entries. An entry revoked more than 300 seconds after now makes the list unreadable.',
+    'Key lists as documents carry them (section 4), read at now: read is the entries a reader implementing every algorithm version 1 defines keeps, or null when the list makes the document unreadable. At most 32 total entries may be published, including retained revoked entries. An entry revoked more than 300 seconds after now makes the list unreadable.',
   now: NOW,
   cases: (
     [
@@ -974,7 +975,7 @@ const headerValues = {
   ],
 };
 
-/** Pairings by key principals (sections 2.2 and 5.4), for both algorithms, judged at a moment. */
+/** Pairings by key principals (sections 2.2 and 5.4), for each algorithm, judged at a moment. */
 function pairings() {
   const pair = (
     agent: string,
@@ -1174,6 +1175,67 @@ function signatures() {
         },
       ],
     },
+  };
+}
+
+/**
+ * ML-DSA signatures of the right length that every verifier refuses (FIPS 204 Algorithms 8 and 21), made from
+ * one kept signature per parameter set so each case breaks exactly one check.
+ */
+function mlDsaSignatures() {
+  const data = signingBytes('SIMON-MESSAGE', question);
+  const sets = [
+    { k: carol, cBytes: 48, l: 5, omega: 55, rows: 6 },
+    { k: dora, cBytes: 64, l: 7, omega: 75, rows: 8 },
+  ];
+  return {
+    about:
+      'ML-DSA signatures of the right length over signingBytes of the message named, with the key given: verifies is the verdict. Each refused case changes one thing in a valid signature: the challenge c-tilde, the message, or the encoded hint h (FIPS 204 Algorithm 21), whose last bytes count the hints of each row and whose first omega bytes list their positions, increasing within a row, then zero.',
+    message: 'question with a for header',
+    cases: sets.flatMap(({ k, cBytes, l, omega, rows }) => {
+      const sig = Buffer.from(fixedSign(k, data), 'base64url');
+      const h = cBytes + l * 640;
+      const counts = [...sig.subarray(h + omega, h + omega + rows)];
+      const changed = (why: string, at: number, value: number, verifies = false) => {
+        const s = Buffer.from(sig);
+        s[at] = value;
+        return { why, signature: b64url(s), verifies };
+      };
+      // The first row with two hints, whose positions can be swapped out of order, and the first row after
+      // one with a hint, whose count can fall below the count before it.
+      const row = counts.findIndex((end, i) => end - (i ? counts[i - 1] : 0) >= 2);
+      const first = row ? counts[row - 1] : 0;
+      const after = counts.findIndex((_, i) => i > 0 && counts[i - 1] > 0);
+      if (row < 0 || after < 0 || counts[rows - 1] >= omega)
+        throw new Error(`${k.alg}: the kept signature cannot make every case`);
+      const name = k.alg.toUpperCase();
+      return [
+        { why: `a valid ${name} signature`, signature: b64url(sig), verifies: true },
+        changed(`${name}: one bit of c-tilde flipped`, 0, sig[0] ^ 1),
+        {
+          why: `${name}: a signature over other bytes`,
+          signature: fixedSign(k, signingBytes('SIMON-MESSAGE', { ...question, sentAt: '2026-10-14T21:00:01Z' })),
+          verifies: false,
+        },
+        {
+          why: `${name}: two hint positions of a row out of order`,
+          signature: b64url(
+            Buffer.concat([
+              sig.subarray(0, h + first),
+              Buffer.from([sig[h + first + 1], sig[h + first]]),
+              sig.subarray(h + first + 2),
+            ]),
+          ),
+          verifies: false,
+        },
+        changed(`${name}: a hint padding byte not zero`, h + omega - 1, 1),
+        changed(`${name}: the last row's hint count above omega`, h + omega + rows - 1, omega + 1),
+        changed(`${name}: a row's hint count below the row before`, h + omega + after, counts[after - 1] - 1),
+      ].map(c => {
+        if (verify(k.key, data, c.signature) !== c.verifies) throw new Error(`${c.why}: the library disagrees`);
+        return { key: k.key, ...c };
+      });
+    }),
   };
 }
 
@@ -1451,6 +1513,7 @@ function documents() {
     ['listing only ed25519', text({ ...doc, algorithms: ['ed25519'] })],
     ['listing every algorithm version 1 defines', text({ ...doc, algorithms: ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] })],
     ['listing only ml-dsa-65', text({ ...doc, algorithms: ['ml-dsa-65'] })],
+    ['listing ed25519 and ml-dsa-87 without ml-dsa-65', text({ ...doc, algorithms: ['ed25519', 'ml-dsa-87'] })],
     ['listing ml-dsa-87 without ed25519', text({ ...doc, algorithms: ['ml-dsa-87', 'ml-dsa-65'] })],
     ['with algorithms as one string', text({ ...doc, algorithms: 'ed25519,ml-dsa-65' })],
     ['with an algorithm name in upper case', text({ ...doc, algorithms: ['ed25519', 'ML-DSA-65'] })],
@@ -2203,7 +2266,7 @@ function signals() {
 }
 
 /** Unpairings (section 2.2): a key principal ends its pairing. */
-/** A key principal's recovery of its agent (client.md register, Appendix A `recover-signed`), both algorithms. */
+/** A key principal's recovery of its agent (client.md register, Appendix A `recover-signed`), each algorithm. */
 function recoveries() {
   const at = '2026-10-14T20:00:00Z';
   const recovery = (agent: string, k: FixedKey, newKey: string, signed = { agent, newKey, at }) => {
@@ -2736,6 +2799,7 @@ export async function buildVectors() {
     successions: successions(),
     directoryRecords: directoryRecords(),
     signatures: signatures(),
+    mlDsaSignatures: mlDsaSignatures(),
     requests: await requests(),
     documents: documents(),
     envelopes: envelopes(),

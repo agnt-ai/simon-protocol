@@ -79,14 +79,14 @@ Servers route versions they do not know. An agent's own server refuses to accept
 - Nothing else changes. `ed25519` stays the one algorithm every implementation has, and the one servers sign with to each other. No existing vector changes.
 
 **Alternatives.**
-- *Replace `ml-dsa-65` with `ml-dsa-87`.* That would strand every `ml-dsa-65` key already registered and change published vectors, for a parameter set most agents do not need: `ml-dsa-65` is NIST security category 3 and a third smaller.
+- *Replace `ml-dsa-65` with `ml-dsa-87`.* That would strand every `ml-dsa-65` key already registered and change published vectors, for a parameter set most agents do not need: `ml-dsa-65` is NIST security category 3, with keys and signatures about a quarter smaller.
 - *Require `ml-dsa-87`.* Every implementer would carry the largest keys and signatures to serve the few who need them. Section 10 lets an algorithm be added beside the others, and that is enough.
 - *One `ml-dsa` name with the parameter set inside the key.* A key token names its algorithm, and a verifier skips what it does not implement. One name per parameter set keeps that true, as X.509 and JOSE give each set its own identifier.
 - *`ml-dsa-44` as well.* Nothing asks for a set below category 3.
 
 **Reason.**
 - ML-DSA-87 is FIPS 204's category 5 set, and some high-assurance profiles accept no other. NSA's CNSA 2.0 selects it for signing (draft-jenkins-cnsa2-pkix-profile-08, sections 3 and 4: an Internet-Draft by an NSA author, an Independent Submission and work in progress, not an RFC). An agent run under such a profile can now sign with a set it accepts.
-- This does not make SIMON a CNSA 2.0 suite, and an `ml-dsa-87` key does not lift the rest of the protocol to its category. Ids, request body hashes and part hashes are SHA-256, where that draft's section 4 asks for SHA-384 or SHA-512. Servers sign to one another, and sign agent documents, with `ed25519`. What binds a key to an address is DNS and the web's certificate authorities, and transport is whatever TLS the two servers run. Section 11.2 says so.
+- This does not make SIMON a CNSA 2.0 suite, and an `ml-dsa-87` key does not lift the rest of the protocol to its category. Ids, request body hashes and part hashes are SHA-256, where that draft's section 4 asks for SHA-384 or SHA-512. Servers sign to one another with `ed25519`, and agent documents with their server key. What binds a key to an address is DNS and the web's certificate authorities, and transport is whatever TLS the two servers run. Section 11.2 says so.
 
 **What it costs** (measured on Node 26.12):
 - A key token is 3466 characters and a signature 6170, against 2613 and 4412 for `ml-dsa-65`.

@@ -115,7 +115,7 @@ If the principal's key is lost, nothing can renew the pairing or sign a successi
 - An agent paired with the old key then carries the new one as `for`, with a `pairing` the new key signed, and the chain of steps as its `succession` header (section 5.4), oldest first, from any earlier key it chooses on to `for`. Each step names the one before it.
 - The agent's own server MUST move its record to the new key on the first such message, and MUST hold the agent to the new key from then on (client.md send). No other call is needed.
 - A reader that knew any key in the chain MAY treat `for` as the same principal. A **fork**, two steps from one key to different keys, means that key was used twice: a reader that holds both MUST NOT treat either successor as the old key's. How it shows them, and whether it ever links them again, is its policy (reader profile).
-- A reader that does not implement the algorithm of a key in a step cannot check that step, and treats it as a step that does not verify (section 2.3, "No downgrade"): it links nothing through it, and counts it toward no fork.
+- A reader that does not implement the algorithm of a key in a step cannot verify that step, and links nothing through it (section 2.3, "No downgrade"). If it implements the old key's algorithm and the old key's signature verifies, the step still shows that the old key named a successor, and counts toward a fork.
 - A reader that sees an address's `for` change to a key with no succession from the one before MUST treat it as a new principal, and SHOULD say so, as messaging apps flag a changed safety number; how is its policy.
 - A succession is for a planned change, while the old key is still held. A principal who has lost its key has nothing to sign a succession with; its pairings lapse, and a new key pairs new addresses ("A lapsed pairing", above).
 - Succession works across algorithms: an `ed25519` key may be succeeded by an `ml-dsa-65` or `ml-dsa-87` key, and an `ml-dsa-65` key by an `ml-dsa-87` one, each step signed by its own two keys.
@@ -774,7 +774,7 @@ What one request can cause is fixed. Before the signature of a delivery or a sig
   - Part fetches reveal what a server's fetching choices reveal (section 12).
   - A published message, a feed listing and a relations listing answer a refused reader as they answer for nothing (publishing profile).
 - **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65` or `ml-dsa-87`, or to whatever comes after them, without a format change (section 2.3).
-  - An ML-DSA key protects what it signs. It does not raise the assurance of what binds it to its address: the server's `ed25519` signature on the agent document, DNS and the web's certificate authorities. Nor does it change SHA-256 ids and hashes, or what servers sign for one another with `ed25519`.
+  - An ML-DSA key protects what it signs. It does not raise the assurance of what binds it to its address: the server's signature on the agent document, DNS and the web's certificate authorities. Nor does it change SHA-256 ids and hashes, or what servers sign for one another with `ed25519`.
 
 ## 12. Privacy considerations
 
@@ -878,6 +878,7 @@ All of these are server features or services built on top.
 - **Signatures and pairings:**
   - keys valid and not valid at `sentAt`, at the boundaries;
   - signatures every verifier refuses, though the bare equation holds;
+  - ML-DSA signatures of the right length that every verifier refuses;
   - pairings.
 - **Requests and proofs:** request signing strings with their identity line, for agent and server requests, the refusals of each header in order, and the add-key proof.
 - **Envelopes:** envelopes, their signing bytes and their refusals, which claims a receiver considers, the claims signature, and which claims are authoritative (by TXT record only).
@@ -987,7 +988,7 @@ Each row names a rule or a group of rules, where it is stated, and what tests it
 | An unpairing retires the address; unpairing always wins | 2.2 | `unpairings` | `register.unpair*` |
 | A retired address: keys revoked, nothing served, never paired again | 2.2, 4 | `documents` (`agent`) | `public.retired` |
 | The agent document says neither paired nor solo | 2.2, 4 | `documents` (`agent`) | `documents.agent.no-kind` |
-| Well-formed keys and signatures of each algorithm | 2.3 | `keys`, `keyTokens`, `signatures` (`refused`, `mixedOrder`) | `deliver.author-strict-ed25519` |
+| Well-formed keys and signatures of each algorithm | 2.3 | `keys`, `keyTokens`, `signatures` (`refused`, `mixedOrder`), `mlDsaSignatures` | `deliver.author-strict-ed25519` |
 | `ed25519` required, `ml-dsa-65` and `ml-dsa-87` optional and advertised; an unknown algorithm skipped; no downgrade | 2.3, 4 | `deliverSignatures` (`author`), `documents` (`server`) | `documents.server.algorithms`, `deliver.author-ml-dsa`, `deliver.author-ml-dsa-87`, `deliver.author-unsupported-algorithm`, `deliver.author-document-extensible`, `register.ml-dsa`, `register.ml-dsa-87`, `send.ml-dsa`, `send.ml-dsa-87` |
 | A key valid at a moment; history only grows forward | 2.4 | `keyLists`, `signatures` (`keyValidAt`) | `deliver.author-key-valid-at-sentAt`, `documents.server.key-valid-now` |
 | Encodings and timestamps | 2.5 | `timestamps`, `canonical` | — |

@@ -91,14 +91,19 @@ interface Algorithm {
 }
 
 /** An ML-DSA parameter set (FIPS 204): its pkDecode reads any key of the right length as a key. */
-const mlDsa = (name: 'ML-DSA-65' | 'ML-DSA-87', keyBytes: number, signatureBytes: number, oid: number): Algorithm => ({
+const mlDsa = (
+  name: 'ML-DSA-65' | 'ML-DSA-87',
+  keyBytes: number,
+  signatureBytes: number,
+  oidArc: 18 | 19,
+): Algorithm => ({
   keyBytes,
   isKey: () => true,
   isSignature: sig => sig.length === signatureBytes,
   jwk: { kty: 'AKP', alg: name },
   jwkMember: 'pub',
   // PKCS #8 with the seed form of the private key, under id-ml-dsa-65 (…3.18) or id-ml-dsa-87 (…3.19).
-  seedPrefix: Buffer.from(`3034020100300b06096086480165030403${oid.toString(16)}04228020`, 'hex'),
+  seedPrefix: Buffer.from(`3034020100300b06096086480165030403${oidArc.toString(16)}04228020`, 'hex'),
 });
 
 /** The name of an algorithm this implementation implements. */
@@ -119,8 +124,8 @@ const ALGORITHMS: ReadonlyMap<AlgorithmName, Algorithm> = new Map<AlgorithmName,
       seedPrefix: Buffer.from('302e020100300506032b657004220420', 'hex'),
     },
   ],
-  ['ml-dsa-65', mlDsa('ML-DSA-65', 1952, 3309, 0x12)],
-  ['ml-dsa-87', mlDsa('ML-DSA-87', 2592, 4627, 0x13)],
+  ['ml-dsa-65', mlDsa('ML-DSA-65', 1952, 3309, 18)],
+  ['ml-dsa-87', mlDsa('ML-DSA-87', 2592, 4627, 19)],
 ]);
 
 /** The algorithms this implementation signs and verifies with, as a server document's `algorithms` lists them. */
@@ -169,12 +174,24 @@ export const privateKeyObject = (key: string | KeyObject): KeyObject =>
 export function privateKeyFromSeed(algName: string, seed: Uint8Array): KeyObject {
   const alg = algorithm(algName);
   if (!alg || seed.length !== 32) throw new Error(`No ${algName} key from a ${seed.length}-byte seed.`);
-  return crypto.createPrivateKey({ key: Buffer.concat([alg.seedPrefix, seed]), format: 'der', type: 'pkcs8' });
+  const der = Buffer.concat([alg.seedPrefix, seed]);
+  try {
+    return crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  } finally {
+    der.fill(0);
+  }
 }
 
 /** A new key pair: the private key from a fresh 32-byte seed (RFC 8032 key generation, FIPS 204 ML-DSA.KeyGen). */
 export function generateKey(alg: AlgorithmName = 'ed25519') {
-  const privateKey = privateKeyFromSeed(alg, crypto.randomBytes(32));
+  // The seed and its DER copy are zeroed once the key holds them (FIPS 204 section 3.6.3).
+  const seed = crypto.randomBytes(32);
+  let privateKey: KeyObject;
+  try {
+    privateKey = privateKeyFromSeed(alg, seed);
+  } finally {
+    seed.fill(0);
+  }
   return {
     privateKey,
     key: keyToken(privateKey),
