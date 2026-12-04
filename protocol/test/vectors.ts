@@ -1098,7 +1098,7 @@ function successions() {
       { why: 'a chain back to a key it left', ...chain(erin, fixedStep(erin, gwen), fixedStep(gwen, erin)) },
       { why: 'two spaces in a step', ...chain(gwen, fixedStep(erin, gwen).replace(' ', '  ')) },
       (() => {
-        // The new key's signature cannot be checked, so nothing is linked; the old key's verifies.
+        // The new key's signature cannot be checked, so nothing is linked through the step.
         const later = 'simon-key:x-later:AAAA';
         const succession = `${erin.key} ${fixedSign(erin, successionBytes(id(erin), later))} AAAA`;
         return {

@@ -90,11 +90,13 @@ interface Algorithm {
   seedPrefix: Buffer;
 }
 
-/** The algorithms this implementation signs and verifies with, as a server document's `algorithms` lists them. */
-export const ALGORITHM_NAMES = Object.freeze(['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const);
+const NAMES = ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const;
 
-/** The name of one of those algorithms. */
-export type AlgorithmName = (typeof ALGORITHM_NAMES)[number];
+/** The name of an algorithm this implementation signs and verifies with. */
+export type AlgorithmName = (typeof NAMES)[number];
+
+/** Those algorithms, as a server document's `algorithms` lists them. */
+export const ALGORITHM_NAMES: readonly AlgorithmName[] = Object.freeze([...NAMES]);
 
 /** An ML-DSA parameter set (FIPS 204), whose pkDecode reads any key of the right length as a key. */
 const mlDsa = (alg: string, keyBytes: number, signatureBytes: number, seedPrefix: string): Algorithm => ({
