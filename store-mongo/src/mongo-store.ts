@@ -242,11 +242,17 @@ const authoritySnapshot = (version: AgentDoc['authorityVersion']): Filter<AgentD
 /** After a read-then-write that another write beat: a short random wait, longer each time, before reading again. */
 const backoff = (attempt: number) =>
   new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(100, 2 ** attempt)));
-/** Ids longer than this are stored by their SHA-256, inside DocumentDB's 2048-byte bound on an index key. */
-const MAX_STORED_ID_BYTES = 512;
-/** A scoped id as a mark, counter or value is kept; a long one (a nonce mark's ML-DSA key) by its SHA-256. */
-const key = (scope: string, id: string) =>
-  `${scope}\n${Buffer.byteLength(id) > MAX_STORED_ID_BYTES ? `sha256:${sha256Hex(id)}` : id}`;
+const key = (scope: string, id: string) => `${scope}\n${id}`;
+/** Mark, counter and value ids longer than this are kept by their SHA-256, inside DocumentDB's 2048-byte index key. */
+const MAX_SCOPED_ID_BYTES = 512;
+/**
+ * A mark, counter or value's `_id`: a long id (a nonce mark naming an ML-DSA key, for one) by its SHA-256, and so
+ * is any id that already begins `sha256:`, so no id can stand for another's digest.
+ */
+const scoped = (scope: string, id: string) =>
+  Buffer.byteLength(id) > MAX_SCOPED_ID_BYTES || id.startsWith('sha256:')
+    ? key(scope, `sha256:${sha256Hex(id)}`)
+    : key(scope, id);
 /** `keys` with the ids the unique index holds, to write together. */
 const withKeyIds = (keys: AgentKey[]) => ({ keys, keyIds: keys.map(k => sha256Hex(k.key)) });
 /** Inbox entries naming one part read for one holder, at most (heldFor). */
@@ -406,10 +412,15 @@ export class MongoStore implements Store {
 
   /** One index, made or found made, its build tried again while another build holds its collection. */
   async #index(collection: Collection<never>, keys: IndexSpecification, options: CreateIndexesOptions = {}) {
+    await this.#retryBuild(() => collection.createIndex(keys, options));
+  }
+
+  /** An index change, tried again after a jittered wait while another build holds its collection. */
+  async #retryBuild(change: () => Promise<unknown>) {
     const { attempts, delayMs, maxDelayMs } = this.#indexBuilds;
     for (let attempt = 1; ; attempt++) {
       try {
-        await collection.createIndex(keys, options);
+        await change();
         return;
       } catch (e) {
         if (attempt >= attempts || !isIndexBuildConflict(e)) throw e;
@@ -429,7 +440,6 @@ export class MongoStore implements Store {
   async init(): Promise<this> {
     const indexes: [Collection<never>, IndexSpecification, CreateIndexesOptions?][] = [
       [this.#retractions, { owner: 1, target: 1, author: 1 }],
-      [this.#agents, { keyIds: 1 }, { unique: true, partialFilterExpression: { keyIds: { $exists: true } } }],
       [this.#messages, { 'parts.sha256': 1 }],
       [this.#messages, { carrier: 1, 'parts.sha256': 1 }],
       [this.#messages, { expires: 1 }],
@@ -474,17 +484,25 @@ export class MongoStore implements Store {
       if (r.matchedCount === 0 && stuck === s._id) throw new Error(`Cannot upgrade the reservations of ${s._id}.`);
       stuck = r.matchedCount === 0 ? s._id : null;
     }
-    // Agents an earlier version wrote learn their key ids, which the unique index now holds; then the index on
-    // the tokens themselves goes, since an ML-DSA token is longer than DocumentDB lets an index key be.
-    for await (const doc of this.#agents.find({ keyIds: { $exists: false } }))
-      await this.#agents.updateOne(
-        { _id: doc._id, keys: doc.keys, keyIds: { $exists: false } },
-        { $set: { keyIds: withKeyIds(doc.keys).keyIds } },
-      );
-    if ((await this.#agents.indexes()).some(i => i.name === 'keys.key_1'))
-      await this.#agents.dropIndex('keys.key_1').catch((e: unknown) => {
-        if (!(e instanceof MongoServerError && e.codeName === 'IndexNotFound')) throw e;
-      });
+    // Every agent's key ids match its keys before the unique index on them is built, so the index needs no
+    // partial filter (which not every DocumentDB version has). Then the index on the tokens themselves goes: an
+    // ML-DSA token is longer than DocumentDB lets an index key be. Old and new versions must not write at once.
+    try {
+      for await (const doc of this.#agents.find({}, { projection: { keys: 1, keyIds: 1 } })) {
+        const { keyIds } = withKeyIds(doc.keys);
+        if (JSON.stringify(doc.keyIds) !== JSON.stringify(keyIds))
+          await this.#agents.updateOne({ _id: doc._id, keys: doc.keys }, { $set: { keyIds } });
+      }
+      await this.#index(this.#agents as never, { keyIds: 1 }, { unique: true });
+    } catch (e) {
+      if (isDuplicate(e)) throw new Error(`Two agents hold one key; resolve it before this version starts. ${e}`);
+      throw e;
+    }
+    await this.#retryBuild(async () => {
+      if ((await this.#agents.indexes()).some(i => i.name === 'keys.key_1')) await this.#agents.dropIndex('keys.key_1');
+    }).catch((e: unknown) => {
+      if (!(e instanceof MongoServerError && e.codeName === 'IndexNotFound')) throw e;
+    });
     for await (const e of this.#inbox.find({ taken: { $exists: false } }))
       await this.#inbox.updateOne({ _id: e._id, taken: { $exists: false } }, { $set: { taken: receivedAt(e) } });
     // Entries an earlier version wrote learn their message's file hashes, a batch of messages at a time.
@@ -2309,7 +2327,7 @@ export class MongoStore implements Store {
   async mark(scope: string, id: string, expiresAt: string, now: string) {
     try {
       const r = await this.#marks.updateOne(
-        { _id: key(scope, id), expires: { $lte: date(now) } },
+        { _id: scoped(scope, id), expires: { $lte: date(now) } },
         { $set: { expires: date(expiresAt) } },
         { upsert: true },
       );
@@ -2321,11 +2339,11 @@ export class MongoStore implements Store {
   }
 
   async marked(scope: string, id: string, now: string) {
-    return (await this.#marks.countDocuments({ _id: key(scope, id), expires: { $gt: date(now) } })) > 0;
+    return (await this.#marks.countDocuments({ _id: scoped(scope, id), expires: { $gt: date(now) } })) > 0;
   }
 
   async count(scope: string, id: string, expiresAt: string, now: string, by = 1): Promise<number> {
-    const _id = key(scope, id);
+    const _id = scoped(scope, id);
     await this.#counters.deleteOne({ _id, expires: { $lte: date(now) } });
     for (;;) {
       try {
@@ -2349,7 +2367,7 @@ export class MongoStore implements Store {
       return held ? (JSON.parse(held.value) as T) : null;
     }
     const doc = await this.#values.findOne({
-      _id: key(scope, id),
+      _id: scoped(scope, id),
       $or: [{ expires: null }, { expires: { $gt: date(now) } }],
     });
     return doc ? (JSON.parse(doc.value!) as T) : null;
@@ -2360,7 +2378,7 @@ export class MongoStore implements Store {
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
     const expires = expiresAt === null ? null : date(expiresAt);
     await this.#values.updateOne(
-      { _id: key(scope, id) },
+      { _id: scoped(scope, id) },
       { $set: { value: JSON.stringify(value), expires } },
       { upsert: true },
     );
@@ -2369,7 +2387,7 @@ export class MongoStore implements Store {
   async releaseValue(scope: string, id: string, value: unknown) {
     if (scope === 'recovery')
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
-    const r = await this.#values.deleteOne({ _id: key(scope, id), value: JSON.stringify(value) });
+    const r = await this.#values.deleteOne({ _id: scoped(scope, id), value: JSON.stringify(value) });
     return r.deletedCount === 1;
   }
 
@@ -2377,7 +2395,7 @@ export class MongoStore implements Store {
     if (scope === 'recovery')
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
     const r = await this.#values.updateOne(
-      { _id: key(scope, id), value: JSON.stringify(value) },
+      { _id: scoped(scope, id), value: JSON.stringify(value) },
       { $set: { expires: date(expiresAt) } },
     );
     return r.matchedCount === 1;
@@ -2390,7 +2408,7 @@ export class MongoStore implements Store {
     try {
       // Replace only an expired value; with none there, the upsert inserts.
       await this.#values.updateOne(
-        { _id: key(scope, id), expires: { $ne: null, $lte: date(now) } },
+        { _id: scoped(scope, id), expires: { $ne: null, $lte: date(now) } },
         { $set: { value: JSON.stringify(value), expires } },
         { upsert: true },
       );

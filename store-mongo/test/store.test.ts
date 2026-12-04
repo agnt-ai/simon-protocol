@@ -149,6 +149,34 @@ describe('MongoStore keys within DocumentDB bounds', () => {
     await new MongoStore(db).init();
     await store.close();
   });
+
+  it('repairs key ids an older writer left stale, and refuses to start on two agents holding one key', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    await store.createAgent(agent('ada@a.test', 'ed25519:k1'));
+    // An older version adds a key, setting keys alone.
+    const keys = [
+      ...(await store.agentByAddress('ada@a.test'))!.keys,
+      { key: 'ed25519:k2', added: '2026-12-04T00:00:00Z', revoked: null },
+    ];
+    await db.collection('core.agents').updateOne({ _id: 'ada@a.test' as never }, { $set: { keys } });
+    await new MongoStore(db).init();
+    assert.equal((await store.agentByKey('ed25519:k2'))?.address, 'ada@a.test');
+    // An older version, after the old index went, gives a second agent the same key.
+    const { address, ...rest } = agent('bob@a.test', 'ed25519:k1');
+    await db.collection('core.agents').insertOne({ _id: address as never, ...rest });
+    await assert.rejects(new MongoStore(db).init(), /Two agents hold one key/);
+    await store.close();
+  });
+
+  it('keeps an id that begins sha256: apart from the digest of a long id', async () => {
+    const store = await new MongoStore(await freshDb()).init();
+    const long = 'x'.repeat(600);
+    assert.equal(await store.mark('nonce', long, '2026-12-04T00:10:00Z', '2026-12-04T00:00:00Z'), true);
+    assert.equal(await store.marked('nonce', `sha256:${sha256Hex(long)}`, '2026-12-04T00:01:00Z'), false);
+    assert.equal(await store.marked('nonce', long, '2026-12-04T00:01:00Z'), true);
+    await store.close();
+  });
 });
 
 describe('MongoStore sync cursors', () => {

@@ -65,10 +65,16 @@ key pattern or, when a server sends none, from the index's default name (`isDupl
 
 DocumentDB bounds an index key at 2048 bytes, and an ML-DSA key token is longer (3466 characters for `ml-dsa-87`).
 So the unique index that gives a key to one agent holds `keyIds`, the SHA-256 of each token, not the tokens, and
-a mark, counter or value whose id passes 512 bytes, a nonce mark naming an ML-DSA key for instance, is kept by
-the id's SHA-256. `init()` gives agents an earlier version wrote their `keyIds`, then drops the earlier index
-on `keys.key`. Rolling mixed-version writers are not supported: stop the old processes before the new ones
-run `init()`.
+a mark, counter or value whose id passes 512 bytes (a nonce mark naming an ML-DSA key, for instance) or begins
+`sha256:` is kept by the id's SHA-256. `init()` brings every agent's `keyIds` into line with its keys, builds the
+unique index on them, then drops the earlier index on `keys.key`; it refuses to start if two agents hold one key.
+The index needs no partial filter, so it builds on every DocumentDB version.
+
+Upgrading from a version before `keyIds`: stop every old process before a new one runs `init()`. An old process
+writing after the upgrade leaves keys the new index does not hold until the next `init()`, and an old process
+starting again rebuilds the index on `keys.key`, which DocumentDB refuses once an ML-DSA key is stored. Mint no
+ML-DSA keys until every process runs this version. A mark, counter or value an earlier version stored under an
+id over 512 bytes (possible on MongoDB, not on DocumentDB) is not found after the upgrade.
 
 ## Several processes on one database
 
