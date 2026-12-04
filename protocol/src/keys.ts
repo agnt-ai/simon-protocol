@@ -1,7 +1,7 @@
 /**
  * Keys and signatures (spec section 2.3). A key is written as one string, its key token: the algorithm name,
- * a colon, and the raw public key in base64url (`ed25519:11qY...`). Version 1 defines `ed25519` and
- * `ml-dsa-65`. A token naming any other algorithm is unknown to this reader, never an error.
+ * a colon, and the raw public key in base64url (`ed25519:11qY...`). Version 1 defines `ed25519`, `ml-dsa-65`
+ * and `ml-dsa-87`. A token naming any other algorithm is unknown to this reader, never an error.
  *
  * Signatures do not name their algorithm: a verifier tries each of the signer's keys valid at the moment
  * whose algorithm it implements, against signatures that algorithm calls well formed. base64url is strict:
@@ -90,8 +90,22 @@ interface Algorithm {
   seedPrefix: Buffer;
 }
 
-/** A Map, so an algorithm name such as `constructor` never finds a prototype member. */
-const ALGORITHMS = new Map<string, Algorithm>([
+/** An ML-DSA parameter set (FIPS 204): its pkDecode reads any key of the right length as a key. */
+const mlDsa = (name: 'ML-DSA-65' | 'ML-DSA-87', keyBytes: number, signatureBytes: number, oid: number): Algorithm => ({
+  keyBytes,
+  isKey: () => true,
+  isSignature: sig => sig.length === signatureBytes,
+  jwk: { kty: 'AKP', alg: name },
+  jwkMember: 'pub',
+  // PKCS #8 with the seed form of the private key, under id-ml-dsa-65 (…3.18) or id-ml-dsa-87 (…3.19).
+  seedPrefix: Buffer.from(`3034020100300b06096086480165030403${oid.toString(16)}04228020`, 'hex'),
+});
+
+/** The name of an algorithm this implementation implements. */
+export type AlgorithmName = 'ed25519' | 'ml-dsa-65' | 'ml-dsa-87';
+
+/** The algorithms of version 1. A Map, so an algorithm name such as `constructor` never finds a prototype member. */
+const ALGORITHMS: ReadonlyMap<AlgorithmName, Algorithm> = new Map<AlgorithmName, Algorithm>([
   [
     'ed25519',
     {
@@ -105,22 +119,17 @@ const ALGORITHMS = new Map<string, Algorithm>([
       seedPrefix: Buffer.from('302e020100300506032b657004220420', 'hex'),
     },
   ],
-  [
-    'ml-dsa-65',
-    {
-      keyBytes: 1952,
-      // FIPS 204's pkDecode reads any 1952 bytes as a key.
-      isKey: () => true,
-      isSignature: sig => sig.length === 3309,
-      jwk: { kty: 'AKP', alg: 'ML-DSA-65' },
-      jwkMember: 'pub',
-      seedPrefix: Buffer.from('3034020100300b060960864801650304031204228020', 'hex'),
-    },
-  ],
+  ['ml-dsa-65', mlDsa('ML-DSA-65', 1952, 3309, 0x12)],
+  ['ml-dsa-87', mlDsa('ML-DSA-87', 2592, 4627, 0x13)],
 ]);
 
 /** The algorithms this implementation signs and verifies with, as a server document's `algorithms` lists them. */
-export const ALGORITHM_NAMES = [...ALGORITHMS.keys()];
+export const ALGORITHM_NAMES: readonly AlgorithmName[] = Object.freeze([...ALGORITHMS.keys()]);
+
+/** Whether a name is one of those algorithms. */
+export const isAlgorithmName = (name: unknown): name is AlgorithmName => ALGORITHMS.has(name as AlgorithmName);
+
+const algorithm = (name: unknown) => (isAlgorithmName(name) ? ALGORITHMS.get(name) : undefined);
 
 /** A key token's algorithm name and raw key, when it is written as one (`alg:base64url`), whatever the algorithm. */
 export function parseKeyToken(token: unknown): { alg: string; raw: Buffer } | null {
@@ -130,12 +139,12 @@ export function parseKeyToken(token: unknown): { alg: string; raw: Buffer } | nu
 }
 
 /** Whether a token names an algorithm this implementation implements. */
-export const isImplemented = (token: unknown) => ALGORITHMS.has(parseKeyToken(token)?.alg ?? '');
+export const isImplemented = (token: unknown) => algorithm(parseKeyToken(token)?.alg) !== undefined;
 
 /** A key token as a public KeyObject, or null when it is not a key of an algorithm implemented here. */
 function publicKeyObject(token: unknown): KeyObject | null {
   const t = parseKeyToken(token);
-  const alg = t && ALGORITHMS.get(t.alg);
+  const alg = algorithm(t?.alg);
   if (!t || !alg || t.raw.length !== alg.keyBytes || !alg.isKey(t.raw)) return null;
   return crypto.createPublicKey({ key: { ...alg.jwk, [alg.jwkMember]: b64url(t.raw) }, format: 'jwk' });
 }
@@ -147,7 +156,7 @@ export const isPublicKey = (token: unknown): token is string => publicKeyObject(
 export function keyToken(key: KeyObject): string {
   const pub = key.type === 'private' ? crypto.createPublicKey(key) : key;
   const name = pub.asymmetricKeyType ?? '';
-  const alg = ALGORITHMS.get(name);
+  const alg = algorithm(name);
   if (!alg) throw new Error(`No key token for a ${name} key.`);
   return `${name}:${pub.export({ format: 'jwk' })[alg.jwkMember]}`;
 }
@@ -156,16 +165,16 @@ export function keyToken(key: KeyObject): string {
 export const privateKeyObject = (key: string | KeyObject): KeyObject =>
   typeof key === 'string' ? crypto.createPrivateKey(key) : key;
 
-/** A private key from a 32-byte seed: deterministic keys, for test vectors. */
+/** A private key from a 32-byte seed; a fixed seed makes the same key every time, as the test vectors need. */
 export function privateKeyFromSeed(algName: string, seed: Uint8Array): KeyObject {
-  const alg = ALGORITHMS.get(algName);
+  const alg = algorithm(algName);
   if (!alg || seed.length !== 32) throw new Error(`No ${algName} key from a ${seed.length}-byte seed.`);
   return crypto.createPrivateKey({ key: Buffer.concat([alg.seedPrefix, seed]), format: 'der', type: 'pkcs8' });
 }
 
-export function generateKey(alg: 'ed25519' | 'ml-dsa-65' = 'ed25519') {
-  const { privateKey } =
-    alg === 'ed25519' ? crypto.generateKeyPairSync('ed25519') : crypto.generateKeyPairSync('ml-dsa-65');
+/** A new key pair: the private key from a fresh 32-byte seed (RFC 8032 key generation, FIPS 204 ML-DSA.KeyGen). */
+export function generateKey(alg: AlgorithmName = 'ed25519') {
+  const privateKey = privateKeyFromSeed(alg, crypto.randomBytes(32));
   return {
     privateKey,
     key: keyToken(privateKey),
@@ -179,7 +188,7 @@ export const sign = (key: string | KeyObject, data: Uint8Array | string) =>
 
 /** Whether a signature verifies with a key token. False for any algorithm not implemented here. */
 export function verify(token: string, data: Uint8Array | string, signature: unknown): boolean {
-  const alg = ALGORITHMS.get(parseKeyToken(token)?.alg ?? '');
+  const alg = algorithm(parseKeyToken(token)?.alg);
   const sig = fromB64url(signature);
   if (!alg || !sig || !alg.isSignature(sig)) return false;
   const key = publicKeyObject(token);

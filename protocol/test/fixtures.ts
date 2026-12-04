@@ -40,13 +40,15 @@ export function fixedKey(label: string, alg = 'ed25519'): FixedKey {
 
 export const ada = fixedKey('ada@example.com');
 export const bob = fixedKey('bob@example.net');
-/** An agent whose key is post-quantum. */
+/** Agents whose keys are post-quantum. */
 export const carol = fixedKey('carol@example.org', 'ml-dsa-65');
+export const dora = fixedKey('dora@example.org', 'ml-dsa-87');
 export const exampleCom = fixedKey('server https://simon.example.com');
 /** Principals who pair with agents by key. */
 export const erin = fixedKey('principal erin');
 export const frank = fixedKey('principal frank', 'ml-dsa-65');
 export const gwen = fixedKey('principal gwen');
+export const hana = fixedKey('principal hana', 'ml-dsa-87');
 
 const SIGNATURES_FILE = path.resolve(import.meta.dirname, 'ml-dsa-signatures.json');
 const kept: Record<string, string> = JSON.parse(fs.readFileSync(SIGNATURES_FILE, 'utf8'));

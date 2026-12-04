@@ -97,6 +97,7 @@ import {
   ada,
   bob,
   carol,
+  dora,
   erin,
   exampleCom,
   frank,
@@ -105,6 +106,7 @@ import {
   fixedSign,
   fixedStep,
   gwen,
+  hana,
   PAIRED_UNTIL,
   fixedSignMessage,
   keyEntry,
@@ -252,6 +254,8 @@ const keyTokens = {
     { token: ada.key, why: 'an Ed25519 key' },
     { token: carol.key, why: 'an ML-DSA-65 key' },
     { token: `ml-dsa-65:${b64url(Buffer.alloc(1952))}`, why: 'any 1952 bytes are an ML-DSA-65 key' },
+    { token: dora.key, why: 'an ML-DSA-87 key' },
+    { token: `ml-dsa-87:${b64url(Buffer.alloc(2592))}`, why: 'any 2592 bytes are an ML-DSA-87 key' },
     { token: mixedOrderKey, why: 'a point of mixed order is on the curve and not of small order' },
     { token: ed25519(toLE(1n)), why: 'the identity, a point of small order' },
     { token: ed25519(ORDER_8), why: 'a point of order 8' },
@@ -269,6 +273,9 @@ const keyTokens = {
     },
     { token: ed25519(raw(ada.key).subarray(0, 31)), why: '31 bytes' },
     { token: `ml-dsa-65:${b64url(raw(carol.key).subarray(1))}`, why: '1951 bytes' },
+    { token: `ml-dsa-87:${b64url(raw(dora.key).subarray(1))}`, why: '2591 bytes' },
+    { token: `ml-dsa-87:${b64url(raw(carol.key))}`, why: 'an ML-DSA-65 key named as ML-DSA-87' },
+    { token: `ml-dsa-65:${b64url(raw(dora.key))}`, why: 'an ML-DSA-87 key named as ML-DSA-65' },
     { token: `${ada.key}=`, why: 'padded base64url' },
     { token: `ED25519:${raw(ada.key).toString('base64url')}`, why: 'an algorithm name in upper case' },
     { token: raw(ada.key).toString('base64url'), why: 'no algorithm' },
@@ -284,6 +291,7 @@ const keyLists = {
   cases: (
     [
       [[keyEntry(ada.key), keyEntry(carol.key)], 'one key of each algorithm'],
+      [[keyEntry(ada.key), keyEntry(carol.key), keyEntry(dora.key)], 'one key of each of three algorithms'],
       [[], 'no keys'],
       [
         [{ key: 'x-later:AAAA', added: NOW, revoked: null }, keyEntry(ada.key)],
@@ -324,6 +332,7 @@ const keyLists = {
       [[keyEntry('ada')], 'a key that is not a key token'],
       [[keyEntry(ed25519(toLE(1n))), keyEntry(ada.key)], 'an Ed25519 key of small order'],
       [[keyEntry(`ml-dsa-65:${b64url(Buffer.alloc(1951))}`)], 'an ML-DSA-65 key of the wrong length'],
+      [[keyEntry(`ml-dsa-87:${b64url(Buffer.alloc(1952))}`)], 'an ML-DSA-87 key of the wrong length'],
       [[{ ...keyEntry(ada.key), alg: 'ed25519' }], 'a member readers do not know, inside an entry'],
     ] as [Json[], string][]
   ).map(([keys, why]) => ({ keys, read: readKeys(keys, new Date(NOW)), why })),
@@ -463,6 +472,16 @@ const messages = {
         parts: [{ type: 'text/plain', data: 'Post-quantum from day one.' }],
       },
       carol,
+    ),
+    messageCase(
+      'signed with ML-DSA-87, by a solo agent',
+      {
+        ...question,
+        from: 'dora@example.org',
+        headers: {},
+        parts: [{ type: 'text/plain', data: 'Post-quantum at the highest level FIPS 204 defines.' }],
+      },
+      dora,
     ),
     messageCase('from an agent paired with a key principal', keyPaired, bob),
     messageCase('version 7, with fields version 1 does not define', version7 as Unsigned<AnyMessage>),
@@ -1065,6 +1084,10 @@ function successions() {
         why: 'two steps, the second to an ML-DSA-65 key',
         ...chain(frank, fixedStep(erin, gwen), fixedStep(gwen, frank)),
       },
+      {
+        why: 'three steps, the last from an ML-DSA-65 key to an ML-DSA-87 one',
+        ...chain(hana, fixedStep(erin, gwen), fixedStep(gwen, frank), fixedStep(frank, hana)),
+      },
       { why: 'a chain that does not reach for', ...chain(frank, fixedStep(erin, gwen)) },
       { why: 'a step the new key did not sign', ...chain(gwen, fixedStep(erin, gwen, [erin, frank])) },
       { why: 'a step the old key did not sign', ...chain(gwen, fixedStep(erin, gwen, [frank, gwen])) },
@@ -1123,6 +1146,7 @@ function signatures() {
       { keys: [keyEntry(ada.key, '2026-10-01T00:00:00Z', sentAt)], verifies: false, why: 'revoked at sentAt exactly' },
       { keys: [keyEntry(bob.key)], verifies: false, why: 'another key' },
       { keys: [keyEntry(carol.key)], verifies: false, why: 'a key whose signatures are another length' },
+      { keys: [keyEntry(dora.key)], verifies: false, why: 'an ML-DSA-87 key, whose signatures are another length' },
     ],
     refused: [
       {
@@ -1386,7 +1410,8 @@ async function requests() {
 const serverKeys = [keyEntry(exampleCom.key)];
 
 function documents() {
-  const doc = serverDocument(ORIGIN, serverKeys);
+  // The algorithms of the first release, so the cases published with it keep their bytes.
+  const doc = { ...serverDocument(ORIGIN, serverKeys), algorithms: ['ed25519', 'ml-dsa-65'] };
   const padTo = (size: number) => {
     const empty = text({ ...doc, pad: '' }).length;
     return text({ ...doc, pad: 'x'.repeat(size - empty) });
@@ -1421,7 +1446,9 @@ function documents() {
       text({ ...doc, algorithms: ['x-later', 'ml-dsa-65', 'ed25519'] }),
     ],
     ['listing only ed25519', text({ ...doc, algorithms: ['ed25519'] })],
+    ['listing every algorithm version 1 defines', text({ ...doc, algorithms: ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] })],
     ['listing only ml-dsa-65', text({ ...doc, algorithms: ['ml-dsa-65'] })],
+    ['listing ml-dsa-87 without ed25519', text({ ...doc, algorithms: ['ml-dsa-87', 'ml-dsa-65'] })],
     ['with algorithms as one string', text({ ...doc, algorithms: 'ed25519,ml-dsa-65' })],
     ['with an algorithm name in upper case', text({ ...doc, algorithms: ['ed25519', 'ML-DSA-65'] })],
     ['with 33 keys', text({ ...doc, keys: many(33, () => keyEntry(exampleCom.key)) })],
@@ -1459,6 +1486,11 @@ function documents() {
   const agentCases: [string, string, string, KeyEntry[]?][] = [
     ['as served', text(agent), 'ada@example.com'],
     ['an agent with an ML-DSA-65 key', text(signedBy(solo)), 'carol@example.org'],
+    [
+      'an agent with an ML-DSA-87 key',
+      text(signedBy({ address: 'dora@example.org', keys: [keyEntry(dora.key)] })),
+      'dora@example.org',
+    ],
     [
       'with the kind member an earlier draft had: a member readers do not know',
       text(signedBy({ ...ada1, kind: 'paired' })),
@@ -2089,9 +2121,10 @@ function signals() {
     at: now,
     server: RECEIVER.origin,
   };
-  // The sending server holds an ed25519 key and a post-quantum one, whose signature alone passes 4096 bytes.
+  // The sending server holds an ed25519 key and post-quantum ones, whose signatures alone pass 4096 bytes.
   const pqServer = fixedKey('server https://simon.example.com ml-dsa-65', 'ml-dsa-65');
-  const signalKeys = [...serverKeys, keyEntry(pqServer.key)];
+  const pqServer87 = fixedKey('server https://simon.example.com ml-dsa-87', 'ml-dsa-87');
+  const signalKeys = [...serverKeys, keyEntry(pqServer.key), keyEntry(pqServer87.key)];
   const signed = (s: Record<string, unknown>, k: FixedKey = exampleCom) =>
     canonicalize({ ...s, signature: fixedSign(k, signingBytes('SIMON-SIGNAL', s)) });
   const check = (bytes: string) => {
@@ -2114,6 +2147,10 @@ function signals() {
     ],
     ['sent 300 s ago', signed({ ...read, at: '2026-10-14T20:58:00Z' })],
     ['signed with ml-dsa-65: 4096 bytes bound the signal without its signature', signed(read, pqServer)],
+    [
+      'signed with ml-dsa-87, 4096 bytes long without its signature',
+      signed({ ...read, pad: 'x'.repeat(4096 - canonicalize({ ...read, pad: '' }).length) }, pqServer87),
+    ],
     [
       'of 4096 bytes without its signature',
       signed({ ...read, pad: 'x'.repeat(4096 - canonicalize({ ...read, pad: '' }).length) }),
@@ -2663,15 +2700,17 @@ export async function buildVectors() {
   const key = (k: FixedKey) => ({ alg: k.alg, seed: k.seed, key: k.key });
   return {
     about:
-      'SIMON Protocol version 1 test vectors (spec/protocol.md section 15). Each section says what its cases mean. Private keys are 32-byte seeds in hex (RFC 8032 for Ed25519, FIPS 204 ML-DSA.KeyGen for ML-DSA-65); every other byte string is as it appears on the wire. ML-DSA-65 signatures are hedged, so another implementation verifies them rather than reproducing them.',
+      'SIMON Protocol version 1 test vectors (spec/protocol.md section 15). Each section says what its cases mean. Private keys are 32-byte seeds in hex (RFC 8032 for Ed25519, FIPS 204 ML-DSA.KeyGen for ML-DSA-65 and ML-DSA-87); every other byte string is as it appears on the wire. ML-DSA signatures are hedged, so another implementation verifies them rather than reproducing them.',
     keys: {
       about:
-        'The keys every section uses, from their seeds. erin and frank are principals who pair with agents by key.',
+        'The keys every section uses, from their seeds. erin, frank and hana are principals who pair with agents by key.',
       ada: key(ada),
       bob: key(bob),
       carol: key(carol),
+      dora: key(dora),
       erin: key(erin),
       frank: key(frank),
+      hana: key(hana),
       server: { ...key(exampleCom), origin: ORIGIN },
     },
     canonical,
