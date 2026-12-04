@@ -9,7 +9,8 @@ as it takes `http:` origins there.
 **`ml-dsa-87`** (protocol.md 2.3, registry, docs/decisions.md "ML-DSA-87 beside ML-DSA-65"). FIPS 204's ML-DSA-87,
 pure, empty context string: a 2592-byte key and a 4627-byte signature. Optional and advertised, as `ml-dsa-65` is,
 and independent of it; `ed25519` stays the one algorithm every implementation has and servers sign with.
-- `v1.json` gains cases and changes none of its cases (three descriptions name the new keys and algorithm): the
+- `v1.json` gains cases and changes none of its cases. Four descriptions name the new keys and algorithm, and the signals' server keys
+  gain an `ml-dsa-87` one, so existing signal cases are judged against a longer list, with the same verdicts: the
   keys `dora` (an agent) and `hana` (a principal), key tokens, key lists, a message, a `for` value, a pairing, a
   principal, a succession from an `ml-dsa-65` key to an `ml-dsa-87` one and one to a key of an algorithm not
   implemented, signature verdicts, a signed request,
@@ -23,8 +24,8 @@ and independent of it; `ed25519` stays the one algorithm every implementation ha
 - Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, skip a server
   that does not advertise it: 267 checks, 235 must.
 - Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
-  bytes. Section 2.2 says what a reader does with a step whose algorithm it does not implement: it links nothing
-  through it, and counts it toward a fork when the old key's signature verifies. Section 8 gives the size of ML-DSA request headers, and section 11.2 says what an
+  bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
+  section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section 11.2 says what an
   ML-DSA key does not protect.
 - The reference server accepts request headers up to 64 KiB, not Node's default 16 KiB, so an `ml-dsa-87` signed
   send keeps the room `simon-hints` has.

@@ -1,4 +1,4 @@
-"""ML-DSA-65 and ML-DSA-87 verification (FIPS 204, ML-DSA.Verify with an empty context string), in pure Python.
+"""ML-DSA-65 and ML-DSA-87 verification (FIPS 204 ML-DSA.Verify, empty context string), in pure Python.
 
 Verification handles no secret, so nothing here needs to be constant time. Section numbers below are
 FIPS 204's algorithms.

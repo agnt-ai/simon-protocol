@@ -38,7 +38,9 @@ class Algorithm:
 
 def _ml_dsa(params: mldsa.ParameterSet) -> Algorithm:
     # FIPS 204's pkDecode reads any key of the right length as a key.
-    return Algorithm(params.public_key_bytes, params.signature_bytes, lambda raw: True, partial(mldsa.verify, params))
+    return Algorithm(
+        params.public_key_bytes, params.signature_bytes, lambda raw: True, partial(mldsa.verify, params)
+    )
 
 
 ALGORITHMS: Mapping[str, Algorithm] = {
