@@ -462,7 +462,7 @@ export class MongoStore implements Store {
     // Older versions' documents are upgraded by plain operators, one document at a time, as DocumentDB has no
     // update pipelines. Array reservations keep their live writers: each is rewritten only while unchanged.
     // Rolling mixed-version writers are not supported.
-    for (let stuck: string | null = null; ;) {
+    for (let stuck: string | null = null; ; ) {
       const s = await this.#sequences.findOne({ pending: { $type: 'array' } });
       if (!s) break;
       const legacy = s.pending as unknown as { seq: number; at: Date }[];

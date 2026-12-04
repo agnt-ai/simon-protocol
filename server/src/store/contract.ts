@@ -760,7 +760,7 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         const seen = new Set<string>();
         let writing = true;
         const reader = (async () => {
-          for (let cursor = 0; ;) {
+          for (let cursor = 0; ; ) {
             const last = !writing;
             const page = await store.sync('bob@b.test', cursor, 7, at());
             for (const e of page.messages) seen.add(e.id);
