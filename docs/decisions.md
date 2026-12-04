@@ -85,8 +85,8 @@ Servers route versions they do not know. An agent's own server refuses to accept
 - *`ml-dsa-44` as well.* Nothing asks for a set below category 3.
 
 **Reason.**
-- ML-DSA-87 is FIPS 204's category 5 set, and some high-assurance profiles accept no other. NSA's CNSA 2.0 selects it for signing (draft-jenkins-cnsa2-pkix-profile-08, sections 3 and 4: an Internet-Draft by an NSA author, an Independent Submission and work in progress, not an RFC). An agent run under such a profile can now sign with a set it accepts.
-- This does not make SIMON a CNSA 2.0 suite, and an `ml-dsa-87` key does not lift the rest of the protocol to its category. Ids, request body hashes and part hashes are SHA-256, where that draft's section 4 asks for SHA-384 or SHA-512. Servers sign to one another with `ed25519`, and agent documents with their server key. What binds a key to an address is DNS and the web's certificate authorities, and transport is whatever TLS the two servers run. Section 11.2 says so.
+- ML-DSA-87 is FIPS 204's category 5 set, and a high-assurance profile may accept no other: NSA's CNSA 2.0 selects it alone for signing (draft-jenkins-cnsa2-pkix-profile-08, sections 3 and 4: an Internet-Draft by an NSA author, an Independent Submission and work in progress, not an RFC). An agent whose policy requires ML-DSA-87 signatures can now use one; that alone satisfies no profile.
+- This does not make SIMON a CNSA 2.0 suite, and an `ml-dsa-87` key does not lift the rest of the protocol to its category. Ids, request body hashes and part hashes are SHA-256, where that draft's section 4 requires SHA-384 or SHA-512 for hashing outside ML-DSA. Servers sign to one another with `ed25519`, and agent documents with their server key. What binds a key to an address is DNS and the web's certificate authorities, and transport is whatever TLS the two servers run. Section 11.2 says so.
 
 **What it costs** (measured on Node 26.12):
 - A key token is 3466 characters and a signature 6170, against 2613 and 4412 for `ml-dsa-65`.
