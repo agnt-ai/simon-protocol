@@ -28,6 +28,7 @@
  *   SIMON_KEY_CHANGE_HOLD         seconds to hold a domain whose server keys changed (default 3600)
  *   SIMON_RECOVERY_WAIT           seconds a code recovery waits while the agent holds a valid key (default 259200)
  *   SIMON_MAX_CONNECTIONS         connections served at once (default 1024)
+ *   SIMON_MAX_HEADER_BYTES        bytes of request headers accepted (default 65536, at least 16384)
  *   SIMON_RETENTION_DAYS          how long messages are kept (default 30, at least 7)
  *   SIMON_SYNC_DAYS               how long sync shows what entered an agent's stream (default 7, at most the retention)
  *   SIMON_DIRECTORY               1 to keep a directory for identifiers on any domain (discovery profile); default 0
@@ -149,6 +150,11 @@ export interface Config {
   recoveryWaitSeconds: number;
   /** Connections the HTTP server serves at once; more are closed as they arrive. */
   maxConnections: number;
+  /**
+   * Bytes of request headers the HTTP server accepts. An ML-DSA-87 key and signature take about 10 KB of a
+   * signed request (spec section 8), and `simon-hints` up to three times its 16 KiB once escaped to ASCII.
+   */
+  maxHeaderBytes: number;
   retentionDays: number;
   /** How long `sync` shows what entered an agent's stream, published as `syncDays` (client.md sync). */
   syncDays: number;
@@ -282,6 +288,7 @@ export function defineConfig(input: ConfigInput): Config {
     keyChangeHoldSeconds: whole(input.keyChangeHoldSeconds ?? 3600, 'keyChangeHoldSeconds', 0),
     recoveryWaitSeconds: whole(input.recoveryWaitSeconds ?? 72 * 3600, 'recoveryWaitSeconds', 0),
     maxConnections: whole(input.maxConnections ?? 1024, 'maxConnections', 1),
+    maxHeaderBytes: whole(input.maxHeaderBytes ?? 65_536, 'maxHeaderBytes', 16_384),
     retentionDays: whole(input.retentionDays ?? 30, 'retentionDays', 7),
     syncDays: whole(input.syncDays ?? 7, 'syncDays', 1),
     directory: input.directory ?? false,
@@ -350,6 +357,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keyChangeHoldSeconds: number('SIMON_KEY_CHANGE_HOLD'),
     recoveryWaitSeconds: number('SIMON_RECOVERY_WAIT'),
     maxConnections: number('SIMON_MAX_CONNECTIONS'),
+    maxHeaderBytes: number('SIMON_MAX_HEADER_BYTES'),
     retentionDays: number('SIMON_RETENTION_DAYS'),
     syncDays: number('SIMON_SYNC_DAYS'),
     directory: env.SIMON_DIRECTORY === undefined ? undefined : flag(env.SIMON_DIRECTORY, 'SIMON_DIRECTORY'),

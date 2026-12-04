@@ -1686,17 +1686,20 @@ def(
   },
 );
 
-for (const { alg, id } of ML_DSA_CHECKS) {
+for (const c of ML_DSA_CHECKS) {
+  const { alg, id } = c;
   def(
     {
       id: `deliver.author-${id}`,
       section: `${S} step 11, PROTOCOL 2.3`,
       level: 'must',
-      title: `A server that advertises ${alg.toUpperCase()} verifies it`,
-      expected: `202 for a message signed by an author whose key is ${alg}, to a server whose document lists ${alg}`,
+      title: c.optional
+        ? `A server that advertises ${alg.toUpperCase()} verifies it`
+        : `Every server verifies ${alg.toUpperCase()}`,
+      expected: `202 for a message signed by an author whose key is ${alg}, to ${c.optional ? `a server whose document lists ${alg}` : 'any server'}`,
     },
     async (t: T, ctx: Ctx) => {
-      await requireAdvertised(t, ctx, alg);
+      await requireAdvertised(t, ctx, c);
       const { m } = await valid(ctx, {}, ctx.peer.agent(alg, { alg }));
       accepted(t, await ctx.deliver(t, ctx.peer.envelope(m)));
     },

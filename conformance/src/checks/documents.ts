@@ -95,7 +95,7 @@ def(
     id: 'documents.server.algorithms',
     section: 'PROTOCOL 2.3, 4',
     level: 'must',
-    title: 'The server document lists the signature algorithms it verifies, ed25519 among them',
+    title: 'The server document lists the signature algorithms it verifies, ed25519 and ml-dsa-87 among them',
     expected: `algorithms is an array of algorithm names (lower-case letters, digits and hyphens) that includes ${REQUIRED_ALGORITHMS.join(' and ')}`,
   },
   async (t: T, ctx: Ctx) => {

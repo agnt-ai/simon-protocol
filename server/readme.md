@@ -50,6 +50,7 @@ Every variable, read once at startup; an invalid value throws. Source: `src/conf
 | `SIMON_KEY_CHANGE_HOLD` | Seconds to hold a domain whose server signs with a key it was not seen to vouch for (spec 11.1) | `3600` |
 | `SIMON_RECOVERY_WAIT` | Seconds a recovery by code waits while the agent still holds a valid key; the agent is told, and the address is sent a code that cancels it | `259200` (72 h) |
 | `SIMON_MAX_CONNECTIONS` | Connections served at once | `1024` |
+| `SIMON_MAX_HEADER_BYTES` | Bytes of request headers accepted, at least 16384. An ML-DSA-87 signed request takes about 10 KB of headers before `simon-hints`; header buffers take at most about this times `SIMON_MAX_CONNECTIONS` (64 MiB at the defaults) | `65536` |
 | `SIMON_RETENTION_DAYS` | Days messages are kept (at least 7) | `30` |
 | `SIMON_DIRECTORY` | `1` keeps a directory for email addresses on any domain (discovery profile); it always lists those of domains it serves | `0` |
 | `SIMON_DEV_RESOLVE` | Development only: `domain=origin,...` answered without DNS | none |

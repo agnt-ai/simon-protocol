@@ -16,7 +16,7 @@ import {
 import { TargetAgent } from '../agent.ts';
 import { Prerequisite, type Ctx } from '../context.ts';
 import { problem, sleep, type Res, type T } from '../harness.ts';
-import { agentDocument, def, lists, ML_DSA_CHECKS, requireAdvertised, readSync } from './common.ts';
+import { agentDocument, def, lists, ML_DSA_CHECKS, requireAdvertised, serversFor, readSync } from './common.ts';
 
 const S = 'CLIENT register';
 const R = 'CLIENT Recovery';
@@ -323,17 +323,18 @@ def(
   },
 );
 
-for (const { alg, id } of ML_DSA_CHECKS) {
+for (const c of ML_DSA_CHECKS) {
+  const { alg, id } = c;
   def(
     {
       id: `register.${id}`,
       section: `${S}, PROTOCOL 2.3`,
       level: 'must',
       title: `An agent may hold an ${alg.toUpperCase()} key`,
-      expected: `on a server that advertises ${alg}, registering with an ${alg} key succeeds, its document lists the key, and requests it signs answer 200`,
+      expected: `on ${serversFor(c)}, registering with an ${alg} key succeeds, its document lists the key, and requests it signs answer 200`,
     },
     async (t: T, ctx: Ctx) => {
-      await requireAdvertised(t, ctx, alg);
+      await requireAdvertised(t, ctx, c);
       const m = await ctx.agent(alg, alg);
       const { read } = await agentDocument(t, ctx, m.address);
       t.assert(read && lists(read.keys, m.token), `the agent document does not list the ${alg} key`);

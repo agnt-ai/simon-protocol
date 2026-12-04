@@ -283,7 +283,7 @@ Generated from the declarations in `src/checks/`, in the order they run.
 | `documents.server.readable` | must | PROTOCOL 4 | GET /simon/server without any signature answers 200 with a JSON object under section 5.1's rules, at most 131072 bytes, whose keys are well-formed entries, at most 32 of them not yet revoked |
 | `documents.server.origin` | must | PROTOCOL 4 | `server` equals the origin of the URL it was fetched from, compared as the URL standard serialises origins |
 | `documents.server.limits` | must | PROTOCOL 4, 9 | limits has messageBytes >= 262144, recipients >= 100, requestBodyBytes >= 1048576 and partBytes >= 26214400, each a safe integer |
-| `documents.server.algorithms` | must | PROTOCOL 2.3, 4 | algorithms is an array of algorithm names (lower-case letters, digits and hyphens) that includes ed25519 |
+| `documents.server.algorithms` | must | PROTOCOL 2.3, 4 | algorithms is an array of algorithm names (lower-case letters, digits and hyphens) that includes ed25519 and ml-dsa-87 |
 | `documents.server.key-valid-now` | must | PROTOCOL 2.4, 4 | at least one entry of an implemented algorithm is valid at the time of reading, or nothing the server signs can verify |
 | `documents.agent.served` | must | PROTOCOL 4 | GET /simon/agents/<address> (unsigned, `@` literal) answers 200 with the address asked for, and a signature over SIMON-AGENT that verifies with a server key valid now |
 | `documents.agent.address-segment` | must | PROTOCOL 2.1, 4, 8 | for an agent whose hosted name holds every version 1 character that is not an RFC 3986 pchar (# % / ? ^ ` { \| }), GET /simon/agents/<the address, those characters percent-encoded with upper-case hex, @ literal> answers 200 with that address, and the agent's own signed request naming its address in the path is answered as any other |
@@ -385,7 +385,7 @@ Generated from the declarations in `src/checks/`, in the order they run.
 | `deliver.author-document-extensible` | must | PROTOCOL 2.3, 4 | 202 when the author's document also lists a key of an algorithm nobody implements, when it still says kind, a member of draft 0.1, and when it has members no reader knows (the simulator's server document always has one too) |
 | `deliver.author-key-valid-at-sentAt` | must | PROTOCOL 6.3 step 11, PROTOCOL 2.4 | 202 when the key was added 299 s after sentAt or revoked 1 s after it; 403 bad_signature when added 301 s after sentAt or revoked exactly at it |
 | `deliver.author-ml-dsa` | must | PROTOCOL 6.3 step 11, PROTOCOL 2.3 | 202 for a message signed by an author whose key is ml-dsa-65, to a server whose document lists ml-dsa-65 |
-| `deliver.author-ml-dsa-87` | must | PROTOCOL 6.3 step 11, PROTOCOL 2.3 | 202 for a message signed by an author whose key is ml-dsa-87, to a server whose document lists ml-dsa-87 |
+| `deliver.author-ml-dsa-87` | must | PROTOCOL 6.3 step 11, PROTOCOL 2.3 | 202 for a message signed by an author whose key is ml-dsa-87, to any server |
 | `deliver.author-unsupported-algorithm` | must | PROTOCOL 6.3 step 11, PROTOCOL 2.3, 9 | 403 unsupported_algorithm when the author document lists only a key of an algorithm nobody implements, and when it also lists an Ed25519 key revoked before sentAt; 403 bad_signature, not unsupported_algorithm, when an Ed25519 key valid at sentAt is listed beside it and the signature does not verify |
 | `deliver.silence` | must | PROTOCOL 6.3 "Policy is silent" | byte-identical 202 answers for a valid message to a known agent, to an unknown name on the server's domain, and to an unknown name whose message also names an address elsewhere |
 
@@ -403,7 +403,7 @@ Generated from the declarations in `src/checks/`, in the order they run.
 | `register.homed-elsewhere` | must | CLIENT register | 409 address_homed_elsewhere with details.server the simulator's origin, for an address on the simulator's domain |
 | `register.no-server` | must | CLIENT register | 409 address_homed_elsewhere with details.server null, for an address on a domain that resolves to no SIMON server |
 | `register.ml-dsa` | must | CLIENT register, PROTOCOL 2.3 | on a server that advertises ml-dsa-65, registering with an ml-dsa-65 key succeeds, its document lists the key, and requests it signs answer 200 |
-| `register.ml-dsa-87` | must | CLIENT register, PROTOCOL 2.3 | on a server that advertises ml-dsa-87, registering with an ml-dsa-87 key succeeds, its document lists the key, and requests it signs answer 200 |
+| `register.ml-dsa-87` | must | CLIENT register, PROTOCOL 2.3 | on every server, registering with an ml-dsa-87 key succeeds, its document lists the key, and requests it signs answer 200 |
 | `register.pairing-required` | must | CLIENT register | register {"key","for"} with a simon-key: principal answers 202 {"status":"pairing_required","address"}; the same call with "pairing", <until> and the principal's signature over SIMON-PAIR\n<address>\n<for>\n<until>, answers 200 account at that address |
 | `register.paired-document` | must | CLIENT register, PROTOCOL 4 | the document is readable, has no kind member, and nothing in it names the principal's key |
 | `register.pairing-bad-proof` | must | CLIENT register, CLIENT errors | 401 bad_proof for register with for and a pairing signed for another address, one that lapsed a minute ago, and one lasting more than 366 days |
@@ -444,7 +444,7 @@ Generated from the declarations in `src/checks/`, in the order they run.
 | `send.order-after-message` | must | CLIENT send | 400 on from (not 401) for another agent's message with a bad signature; 401 bad_signature (not 400 on headers) for a solo agent's message with a for header and a bad signature; 400 on headers (not on sentAt) for a solo agent's message with a for header, 5 minutes ahead plus the margin; 400 on sentAt (not part_not_uploaded) for a message that far ahead naming a part never uploaded; 401 bad_signature (not part_not_uploaded) for a bad signature naming a part never uploaded |
 | `send.hints` | must | CLIENT send "Hints" | 200 with a valid simon-hints header added after signing; 400 invalid for simon-hints that is not JSON, an array, or names an address not in to |
 | `send.ml-dsa` | must | CLIENT send, PROTOCOL 2.3 | 200 for a message signed with ml-dsa-65 by an agent registered with that key, on a server that advertises ml-dsa-65 |
-| `send.ml-dsa-87` | must | CLIENT send, PROTOCOL 2.3 | 200 for a message signed with ml-dsa-87 by an agent registered with that key, on a server that advertises ml-dsa-87 |
+| `send.ml-dsa-87` | must | CLIENT send, PROTOCOL 2.3 | 200 for a message signed with ml-dsa-87 by an agent registered with that key, on every server |
 
 ### Account and recovery (CLIENT)
 

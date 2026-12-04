@@ -39,11 +39,10 @@ const UPLOAD_GRACE_MS = 48 * 3600_000;
 /**
  * Connections: headers within 10 s and a whole request within two minutes (a part of 25 MiB at 200 KiB/s),
  * idle keep-alive connections closed after `config.keepAliveSeconds`, and at most `config.maxConnections`
- * at once, so a client holding connections open (slowloris) cannot exhaust the server.
- * Headers up to 64 KiB, not Node's 16: an ML-DSA-87 key and signature take about 10 KB of a signed request
- * (spec section 8), and `simon-hints` may carry up to 16 KiB of hints, three times that when escaped to ASCII.
+ * at once, so a client holding connections open (slowloris) cannot exhaust the server. Headers are bounded by
+ * `config.maxHeaderBytes`, so header buffers take at most about `maxConnections × maxHeaderBytes`.
  */
-const HTTP_OPTIONS = { headersTimeout: 10_000, requestTimeout: 120_000, maxHeaderSize: 65_536 };
+const HTTP_OPTIONS = { headersTimeout: 10_000, requestTimeout: 120_000 };
 /** Passes `work()` runs at most to let one burst of work settle. */
 const SETTLE_PASSES = 10;
 
@@ -260,7 +259,11 @@ export function createServer(opts: ServerOptions): SimonServer {
     handle,
     listener,
     listen(port = config.port, host = config.listenHost ?? undefined) {
-      const options = { ...HTTP_OPTIONS, keepAliveTimeout: config.keepAliveSeconds * 1000 };
+      const options = {
+        ...HTTP_OPTIONS,
+        keepAliveTimeout: config.keepAliveSeconds * 1000,
+        maxHeaderSize: config.maxHeaderBytes,
+      };
       httpServer = config.tls
         ? https.createServer({ ...options, cert: config.tls.cert, key: config.tls.key }, listener)
         : http.createServer(options, listener);

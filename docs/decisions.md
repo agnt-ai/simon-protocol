@@ -75,12 +75,14 @@ Servers route versions they do not know. An agent's own server refuses to accept
 
 **Choice.**
 - `ml-dsa-87` is a third algorithm of version 1: FIPS 204's ML-DSA-87, pure, with an empty context string, a 2592-byte key and a 4627-byte signature.
-- It is optional and advertised, as `ml-dsa-65` is, and independent of it: a server may verify either, both or neither.
-- Nothing else changes. `ed25519` stays the one algorithm every implementation has, and the one servers sign with to each other. No existing vector changes.
+- **Every implementation implements it** (the owner's decision, 2026-12-04), beside `ed25519`; `ml-dsa-65` stays optional. What binds is verifying: every server can check an `ml-dsa-87` signature, so an agent that moves to one is never cut off. Which key an agent signs with stays its own choice.
+- A reader does not refuse a server document that lacks `ml-dsa-87` in `algorithms`, so servers built before the requirement stay reachable while they upgrade. The conformance suite holds servers to it.
+- `ed25519` stays required, and stays what servers sign with to each other. No existing vector changes.
 
 **Alternatives.**
 - *Replace `ml-dsa-65` with `ml-dsa-87`.* That would strand every `ml-dsa-65` key already registered and change published vectors, for a parameter set most agents do not need: `ml-dsa-65` is NIST security category 3, with keys and signatures about a quarter smaller.
-- *Require `ml-dsa-87`.* Every implementer would carry the largest keys and signatures to serve the few who need them. Section 10 lets an algorithm be added beside the others, and that is enough.
+- *Optional, as `ml-dsa-65` is* (the first draft of this change). Then an agent that signs with `ml-dsa-87` alone cannot reach a server that skipped it, and one that keeps an `ed25519` key beside it is only as strong as that key (section 2.3). Post-quantum keys would split the network or mean nothing. Implementations are being built now, from 2027 on, and starting at the highest set costs a new server one library.
+- *Require agents to sign with `ml-dsa-87`.* The protocol stays unopinionated about the key an agent holds; a host can choose `ml-dsa-87` for its agents, and the requirement on servers makes that choice safe.
 - *One `ml-dsa` name with the parameter set inside the key.* A key token names its algorithm, and a verifier skips what it does not implement. One name per parameter set keeps that true, as X.509 and JOSE give each set its own identifier.
 - *`ml-dsa-44` as well.* Nothing asks for a set below category 3.
 
@@ -92,7 +94,7 @@ Servers route versions they do not know. An agent's own server refuses to accept
 - A key token is 3466 characters and a signature 6170, against 2613 and 4412 for `ml-dsa-65`.
 - **Succession.** A step between two `ml-dsa-87` keys is 15,808 characters. Sixteen of them, with their `for` and `pairing`, take about 262.9 KB, more than the 262,144 bytes every server accepts; fifteen fit, leaving about 15 KB for the rest of the message with an `ed25519` agent and 9 KB with an `ml-dsa-87` one. A chain that starts from an `ed25519` or `ml-dsa-65` key fits at sixteen steps. The 16-step bound stands. Section 2.2 says so, and a sender checks the recipient's `messageBytes` as for any large message.
 - **Documents.** An agent-document entry is about 3.5 KB. The 32 entries the current rule allows come to about 114 KB, inside 131,072 bytes, so the entry count still binds first.
-- **Signed requests.** `simon-key` and `simon-signature` together are about 9.7 KB, and every `simon-*` header with the longest address and nonce about 10.2 KB. Node's default bound on all request headers, 16 KiB, then leaves about 6.5 KB for `simon-hints`, which the client API lets reach 16 KiB, more when escaped to ASCII; the reference server therefore allows 64 KiB of headers. The longest line, `simon-signature`, is about 6.2 KB, so a proxy that bounds each header line at 8 KiB passes it. The protocol sets no header bound; section 8 says a server that advertises an ML-DSA algorithm needs one that admits these. Common proxies are not yet measured ("Measurements", below).
+- **Signed requests.** `simon-key` and `simon-signature` together are about 9.7 KB, and every `simon-*` header with the longest address and nonce about 10.2 KB. Node's default bound on all request headers, 16 KiB, then leaves about 6.5 KB for `simon-hints`, which the client API lets reach 16 KiB, more when escaped to ASCII; the reference server therefore allows 64 KiB of headers. The longest line, `simon-signature`, is about 6.2 KB, so a proxy that bounds each header line at 8 KiB passes it. The protocol sets no header bound; section 8 says every server, since every server verifies `ml-dsa-87`, needs one that admits these. The reference server's is `SIMON_MAX_HEADER_BYTES`. Common proxies are not yet measured ("Measurements", below).
 - **Signals and envelopes.** A signal is at most 4096 bytes without its signature, so with one it is about 10.3 KB, inside 16,384. The reference server's default bound beside an envelope's message grows by 3516 bytes, two signatures' worth.
 
 ## SHA-256 ids are an invariant

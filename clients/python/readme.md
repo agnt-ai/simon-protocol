@@ -68,7 +68,8 @@ Signing uses `cryptography`. Without it, `SigningKey` refuses with `pure_signing
 pure-Python Ed25519 here is not constant time, so anyone who can time many signatures could learn the key.
 To accept that risk, pass `allow_pure_python_signing=True` or set `SIMON_ALLOW_PURE_SIGNING=1`.
 Verification handles no secret, so it is always pure Python, for Ed25519, ML-DSA-65 and ML-DSA-87 alike, with the
-spec's strict Ed25519 rules.
+spec's strict Ed25519 rules. Pure-Python ML-DSA verification takes milliseconds per signature, so an agent that
+verifies every message it receives from many senders bounds how many it checks at once.
 
 ## Errors
 

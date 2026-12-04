@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-Still SIMON 1, wire `v:1`; no message changes form. One algorithm is added, `ml-dsa-87`, below. Otherwise tests
-and documents only, except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`),
+Still SIMON 1, wire `v:1`; no message changes form. One algorithm is added and required of every
+implementation, `ml-dsa-87`, below. This revises the published text: a server built to it before now does not
+conform until it implements `ml-dsa-87`, though readers still read its documents. Otherwise tests and documents
+only, except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`),
 as it takes `http:` origins there.
 
 **`ml-dsa-87`** (protocol.md 2.3, registry, docs/decisions.md "ML-DSA-87 beside ML-DSA-65"). FIPS 204's ML-DSA-87,
-pure, empty context string: a 2592-byte key and a 4627-byte signature. Optional and advertised, as `ml-dsa-65` is,
-and independent of it; `ed25519` stays the one algorithm every implementation has and servers sign with.
+pure, empty context string: a 2592-byte key and a 4627-byte signature. Every implementation MUST implement it,
+beside `ed25519`, and every server lists it in `algorithms`; `ml-dsa-65` stays optional. An agent signs with
+whichever key it holds. A reader still reads a server document that lacks `ml-dsa-87`, and still refuses one
+that lacks `ed25519`, which servers sign with to each other.
 - `v1.json` gains cases and changes none: the keys `dora` (an agent) and `hana` (a principal), key tokens, key
   lists, a message, a `for` value, a pairing, a principal, a succession from an `ml-dsa-65` key to an `ml-dsa-87`
   one and one to a key of an algorithm not implemented, signature verdicts, a signed request, server documents (one
@@ -22,14 +26,16 @@ and independent of it; `ed25519` stays the one algorithm every implementation ha
   envelope's message grows by 3516 bytes.
 - A key token named `ml-dsa-87` that is not 2592 bytes, which earlier readers skipped as an unknown algorithm,
   is now a malformed key: a document listing one is unreadable.
-- Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, skip a server
-  that does not advertise it: 267 checks, 235 must.
+- Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, run against
+  every server, and `documents.server.algorithms` requires `ml-dsa-87` in the list: 267 checks, 235 must.
+- Section 2.3: a key's seed is never reused for another key or algorithm. Section 2.2: succession works across
+  algorithms in either direction.
 - Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
   bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
   section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
   11.2 says what an ML-DSA key does not protect.
-- The reference server accepts request headers up to 64 KiB, not Node's default 16 KiB, so an `ml-dsa-87` signed
-  send keeps the room `simon-hints` has.
+- The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default (at least 16
+  KiB), not Node's fixed 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
 
 **Conformance gaps closed.** The suite grows from 240 checks to 264 (232 must, 32 should), after an audit
 of the specification against what the suite tests:

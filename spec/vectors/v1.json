@@ -5929,7 +5929,7 @@
     ]
   },
   "documents": {
-    "about": "Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (ml-dsa-65 and ml-dsa-87 are optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.",
+    "about": "Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (a reader does not require ml-dsa-87, which servers built before it was required do not list; ml-dsa-65 is optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.",
     "now": "2026-10-14T21:00:00Z",
     "server": [
       {

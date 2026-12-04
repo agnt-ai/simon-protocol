@@ -118,7 +118,7 @@ If the principal's key is lost, nothing can renew the pairing or sign a successi
 - A reader that does not implement the algorithm of a key in a step cannot verify that step, and links nothing through it (section 2.3, "No downgrade").
 - A reader that sees an address's `for` change to a key with no succession from the one before MUST treat it as a new principal, and SHOULD say so, as messaging apps flag a changed safety number; how is its policy.
 - A succession is for a planned change, while the old key is still held. A principal who has lost its key has nothing to sign a succession with; its pairings lapse, and a new key pairs new addresses ("A lapsed pairing", above).
-- Succession works across algorithms: an `ed25519` key may be succeeded by an `ml-dsa-65` or `ml-dsa-87` key, and an `ml-dsa-65` key by an `ml-dsa-87` one, each step signed by its own two keys.
+- Succession works across algorithms, in either direction, each step signed by its own two keys. A principal that moves to a weaker algorithm makes that choice for itself, as section 2.3 says of retiring one.
 - A succession has at most 16 steps (Appendix A). A step from one `ml-dsa-65` key to another is about 11.4 KB, and from one `ml-dsa-87` key to another about 15.8 KB, so a long chain of them takes a real share of a message's size (section 5.7): sixteen steps between `ml-dsa-87` keys, with the `for` and `pairing` they come with, are more than the 262144 bytes every server accepts. An agent carries only the steps its readers need.
 - A succession binds keys, not addresses: the same chain serves every agent paired with the principal. An agent's server learns of the move only from that agent's next message; an agent that never sends stays on the old principal at its server. So the principal SHOULD keep the old key until each of its agents has sent one, and unpair any that cannot.
 - Once the agent's server has accepted the move, the server needs the chain no more: a client MAY drop it from later messages, or keep carrying it for readers that knew only an earlier key.
@@ -149,7 +149,7 @@ How a host names paired agents, and how it carries a principal's identifiers whe
 
 A key is written as one string, its **key token**: the algorithm name, a colon, and the raw public key in base64url (`ed25519:11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo`). Algorithm names are lower-case letters, digits and hyphens.
 
-Version 1 defines three algorithms. Every implementation MUST implement `ed25519`, and MAY implement `ml-dsa-65` and `ml-dsa-87`, each independently of the other; a server advertises which it verifies (section 4). Each definition says which keys and which signatures are well formed:
+Version 1 defines three algorithms. Every implementation MUST implement `ed25519` and `ml-dsa-87`, and MAY implement `ml-dsa-65`; a server advertises which it verifies (section 4). An agent holds keys of whichever it chooses. Each definition says which keys and which signatures are well formed:
 
 - **`ed25519`** (RFC 8032).
   - **Keys.** A key is 32 bytes that decode to a point on the curve (RFC 8032 section 5.1.3, with the y-coordinate below p) that is not of small order. Any other 32 bytes are never a key.
@@ -162,6 +162,8 @@ Version 1 defines three algorithms. Every implementation MUST implement `ed25519
 **Verifying.** Signatures do not name their algorithm. A verifier MUST try each of the signer's keys that is valid at the relevant moment and whose algorithm it implements, against signatures well formed for that algorithm. It MUST skip a key token whose algorithm it does not implement, never treating it as an error, so a later algorithm can be published beside these.
 
 **No downgrade.** A signer whose every key valid at the moment is of an algorithm the verifier does not implement cannot be verified by it. The verifier MUST then fail explicitly, as a receiving server answers a message's author `403 unsupported_algorithm` (section 6.3), and MUST NOT accept anything on weaker evidence. An agent's own server that does not implement the algorithm of a key it must check, a principal's in a pairing, succession, unpairing or recovery among them, MUST refuse the call rather than accept it unchecked. Since every peer implements `ed25519`, a server MUST sign what it sends other servers, envelopes, claims, signals and requests, with an `ed25519` key; an author who wants to reach servers that implement only `ed25519` keeps an `ed25519` key.
+
+**Key generation.** A private key comes from fresh randomness. Its seed MUST NOT be reused for another key, of the same algorithm or another; a fixed seed is for test vectors only.
 
 **Retiring an algorithm.** An agent that holds keys of two algorithms is only as strong as the weaker one. Moving to a new algorithm therefore means revoking the keys of the old one. Servers publish the algorithms they implement (section 4), so an author can tell which recipients can verify a key it is about to rely on.
 
@@ -244,7 +246,7 @@ A server MUST serve both documents without authentication, and they are cacheabl
 ```
 
 - `server` equals the origin it was fetched from. A reader MUST refuse a server document that names another.
-- `algorithms` lists every signature algorithm the server verifies, `ed25519` always among them (section 2.3).
+- `algorithms` lists every signature algorithm the server verifies, `ed25519` and `ml-dsa-87` always among them (section 2.3). A reader MUST refuse a server document whose `algorithms` lacks `ed25519`, and MUST NOT refuse one only because it lacks `ml-dsa-87`: servers built before `ml-dsa-87` was required list `ed25519` alone or with `ml-dsa-65`.
 - `limits` are the values this server enforces where the protocol lets a server go higher. All four are required, and each is a positive safe integer at least the protocol's minimum (section 9). Fixed rules, such as time windows and part and header counts, are not published, because no server may change them.
 
 **The agent document.** `GET https://<server>/simon/agents/<address>` returns the document below, or `404 not_found`. The address goes in the path as one segment, written with a literal `@`.
@@ -562,7 +564,7 @@ simon-agent:      <the acting agent's address; on agent requests>
 simon-server:     <the requesting server's serialized origin; on server requests>
 ```
 
-With an ML-DSA key these headers are long: `simon-key` and `simon-signature` together take about 7 KB with `ml-dsa-65` and about 9.7 KB with `ml-dsa-87`, beside the other headers of the request and the client API's `simon-hints` (client.md). This protocol sets no bound on request headers; a server that advertises an ML-DSA algorithm (section 4) needs one, in itself and in any proxy in front of it, that admits them. The reference server allows 64 KiB.
+With an ML-DSA key these headers are long: `simon-key` and `simon-signature` together take about 7 KB with `ml-dsa-65` and about 9.7 KB with `ml-dsa-87`, beside the other headers of the request and the client API's `simon-hints` (client.md). This protocol sets no bound on request headers; since every server verifies `ml-dsa-87` (section 2.3), every server needs one, in itself and in any proxy in front of it, that admits them. The reference server allows 64 KiB.
 
 A request MUST carry one of `simon-agent` and `simon-server`, never both: it names who the request acts as. Only a call client.md says is authorised by what it carries, such as `register`, whose body names the address it acts on, MAY carry neither; its identity line is then empty.
 
@@ -989,7 +991,7 @@ Each row names a rule or a group of rules, where it is stated, and what tests it
 | A retired address: keys revoked, nothing served, never paired again | 2.2, 4 | `documents` (`agent`) | `public.retired` |
 | The agent document says neither paired nor solo | 2.2, 4 | `documents` (`agent`) | `documents.agent.no-kind` |
 | Well-formed keys and signatures of each algorithm | 2.3 | `keys`, `keyTokens`, `signatures` (`refused`, `mixedOrder`), `mlDsaSignatures` | `deliver.author-strict-ed25519` |
-| `ed25519` required, `ml-dsa-65` and `ml-dsa-87` optional and advertised; an unknown algorithm skipped; no downgrade | 2.3, 4 | `deliverSignatures` (`author`), `documents` (`server`) | `documents.server.algorithms`, `deliver.author-ml-dsa`, `deliver.author-ml-dsa-87`, `deliver.author-unsupported-algorithm`, `deliver.author-document-extensible`, `register.ml-dsa`, `register.ml-dsa-87`, `send.ml-dsa`, `send.ml-dsa-87` |
+| `ed25519` and `ml-dsa-87` required, `ml-dsa-65` optional, each advertised; a document without `ml-dsa-87` still read; an unknown algorithm skipped; no downgrade | 2.3, 4 | `deliverSignatures` (`author`), `documents` (`server`) | `documents.server.algorithms`, `deliver.author-ml-dsa`, `deliver.author-ml-dsa-87`, `deliver.author-unsupported-algorithm`, `deliver.author-document-extensible`, `register.ml-dsa`, `register.ml-dsa-87`, `send.ml-dsa`, `send.ml-dsa-87` |
 | A key valid at a moment; history only grows forward | 2.4 | `keyLists`, `signatures` (`keyValidAt`) | `deliver.author-key-valid-at-sentAt`, `documents.server.key-valid-now` |
 | Encodings and timestamps | 2.5 | `timestamps`, `canonical` | — |
 | Resolution: the TXT record, then the well-known answer; three outcomes; try again never becomes no server; caching bounded by the source | 3 | `resolution` | `deliver.from-unresolvable`, `deliver.from-own-domain` |
