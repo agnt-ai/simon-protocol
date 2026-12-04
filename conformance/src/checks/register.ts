@@ -16,7 +16,16 @@ import {
 import { TargetAgent } from '../agent.ts';
 import { Prerequisite, type Ctx } from '../context.ts';
 import { problem, sleep, type Res, type T } from '../harness.ts';
-import { agentDocument, def, lists, ML_DSA_CHECKS, requireAdvertised, serversFor, readSync } from './common.ts';
+import {
+  agentDocument,
+  def,
+  lists,
+  ML_DSA_CHECKS,
+  mlDsaAgent,
+  requireAdvertised,
+  serversFor,
+  readSync,
+} from './common.ts';
 
 const S = 'CLIENT register';
 const R = 'CLIENT Recovery';
@@ -335,7 +344,7 @@ for (const c of ML_DSA_CHECKS) {
     },
     async (t: T, ctx: Ctx) => {
       await requireAdvertised(t, ctx, c);
-      const m = await ctx.agent(alg, alg);
+      const m = await mlDsaAgent(t, ctx, c);
       const { read } = await agentDocument(t, ctx, m.address);
       t.assert(read && lists(read.keys, m.token), `the agent document does not list the ${alg} key`);
       t.status(await m.sync(t, 'limit=1'), 200, `a request signed with ${alg}`);

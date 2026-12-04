@@ -14,9 +14,10 @@ beside `ed25519`, and every server lists it in `algorithms`; `ml-dsa-65` stays o
 whichever key it holds. A reader still reads a server document that lacks `ml-dsa-87`, and still refuses one
 that lacks `ed25519`, which servers sign with to each other.
 - `v1.json` gains cases and changes none: the keys `dora` (an agent) and `hana` (a principal), key tokens, key
-  lists, a message, a `for` value, a pairing, a principal, a succession from an `ml-dsa-65` key to an `ml-dsa-87`
-  one and one to a key of an algorithm not implemented, signature verdicts, a signed request, server documents (one
-  as this release serves it, with all three algorithms), an agent document, a signal, a recovery and an unpairing.
+  lists, a message, a `for` value, a pairing, a principal, successions from an `ml-dsa-65` key to an `ml-dsa-87`
+  one, from an `ml-dsa-87` key down to an `ml-dsa-65` one and to a key of an algorithm not implemented, signature
+  verdicts, a signed request, server documents (one as this release serves it, with all three algorithms), an
+  agent document, a signal, a recovery and an unpairing.
   A new section, `mlDsaSignatures`, holds signatures of the right length that every verifier refuses (c-tilde,
   message, hint order, padding and counts), for both ML-DSA sets. Four descriptions name the new keys and
   algorithm, and the signals' server keys gain an `ml-dsa-87` one, so existing signal cases are judged against a
@@ -34,8 +35,10 @@ that lacks `ed25519`, which servers sign with to each other.
   bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
   section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
   11.2 says what an ML-DSA key does not protect.
-- The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default (at least 16
-  KiB), not Node's fixed 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
+- The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
+  not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
+- `REQUIRED_ALGORITHMS` (JavaScript and Python) now names what every server implements and lists, `ed25519` and
+  `ml-dsa-87`. It is no longer what a reader requires of a server document: a reader requires `ed25519` alone.
 
 **Conformance gaps closed.** The suite grows from 240 checks to 264 (232 must, 32 should), after an audit
 of the specification against what the suite tests:

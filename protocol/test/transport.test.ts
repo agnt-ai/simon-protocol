@@ -712,15 +712,15 @@ describe('documents', () => {
     assert.deepEqual(read({ ...ada1, kind: 'paired' }), { address: ada1.address, keys: ada1.keys });
   });
 
-  it('a server document lists the algorithms it verifies, ed25519 among them', () => {
+  it('a server document lists the algorithms it verifies; a reader requires ed25519 alone', () => {
     const doc = serverDocument('https://simon.example.com', serverKeys);
     assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65', 'ml-dsa-87']);
     const read = (algorithms: unknown) =>
       readServerDocument(body(JSON.stringify({ ...doc, algorithms })), 'https://simon.example.com', NOW)?.algorithms ??
       null;
     assert.deepEqual(read(['ml-dsa-65', 'x-later', 'ed25519']), ['ml-dsa-65', 'x-later', 'ed25519']);
-    assert.deepEqual(read(['ed25519']), ['ed25519'], 'the ML-DSA algorithms are optional');
-    assert.deepEqual(read(['ed25519', 'ml-dsa-87']), ['ed25519', 'ml-dsa-87'], 'each one on its own');
+    assert.deepEqual(read(['ed25519']), ['ed25519'], 'a server built before ml-dsa-87 was required stays readable');
+    assert.deepEqual(read(['ed25519', 'ml-dsa-87']), ['ed25519', 'ml-dsa-87'], 'ml-dsa-65 is optional');
     for (const bad of [
       undefined,
       [],

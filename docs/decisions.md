@@ -51,7 +51,7 @@ Servers route versions they do not know. An agent's own server refuses to accept
 
 **Choice.**
 - Keys are written as tokens, `alg:base64url`.
-- Version 1 defines `ed25519`, `ml-dsa-65` and, since 2026-12-04, `ml-dsa-87` ("ML-DSA-87 beside ML-DSA-65", below). Every server implements `ed25519`; the ML-DSA algorithms are optional, and a server that verifies one says so in `algorithms` (B13.15, below).
+- Version 1 defines `ed25519`, `ml-dsa-65` and, since 2026-12-04, `ml-dsa-87` ("ML-DSA-87 beside ML-DSA-65", below). Every server implements `ed25519` and, since 2026-12-04, `ml-dsa-87`; `ml-dsa-65` is optional, and a server says what it verifies in `algorithms` (B13.15, below).
 - A signature names no algorithm. A verifier tries each of the signer's valid keys whose algorithm it implements, against signatures well formed for that algorithm.
 - Servers publish the algorithms they verify, in `algorithms`.
 - A missing algorithm is its own error, `unsupported_algorithm`, never mistaken for a forgery.
@@ -75,9 +75,9 @@ Servers route versions they do not know. An agent's own server refuses to accept
 
 **Choice.**
 - `ml-dsa-87` is a third algorithm of version 1: FIPS 204's ML-DSA-87, pure, with an empty context string, a 2592-byte key and a 4627-byte signature.
-- **Every implementation implements it** (the owner's decision, 2026-12-04), beside `ed25519`; `ml-dsa-65` stays optional. What binds is verifying: every server can check an `ml-dsa-87` signature, so an agent that moves to one is never cut off. Which key an agent signs with stays its own choice.
+- **Every implementation implements it** (the owner's decision, 2026-12-04), beside `ed25519`; `ml-dsa-65` stays optional. What binds is verifying: every conforming server can check an `ml-dsa-87` signature, so once servers have upgraded, an agent that moves to one is cut off from none. Until then a server built before the requirement answers an `ml-dsa-87`-only author `403 unsupported_algorithm`, as section 6.3 says. Which key an agent signs with stays its own choice.
 - A reader does not refuse a server document that lacks `ml-dsa-87` in `algorithms`, so servers built before the requirement stay reachable while they upgrade. The conformance suite holds servers to it.
-- `ed25519` stays required, and stays what servers sign with to each other. No existing vector changes.
+- `ed25519` stays required, and stays what servers sign with to each other. No existing vector case changes.
 
 **Alternatives.**
 - *Replace `ml-dsa-65` with `ml-dsa-87`.* That would strand every `ml-dsa-65` key already registered and change published vectors, for a parameter set most agents do not need: `ml-dsa-65` is NIST security category 3, with keys and signatures about a quarter smaller.

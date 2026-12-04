@@ -28,7 +28,7 @@
  *   SIMON_KEY_CHANGE_HOLD         seconds to hold a domain whose server keys changed (default 3600)
  *   SIMON_RECOVERY_WAIT           seconds a code recovery waits while the agent holds a valid key (default 259200)
  *   SIMON_MAX_CONNECTIONS         connections served at once (default 1024)
- *   SIMON_MAX_HEADER_BYTES        bytes of request headers accepted (default 65536, at least 16384)
+ *   SIMON_MAX_HEADER_BYTES        bytes of request headers accepted (default and least 65536)
  *   SIMON_RETENTION_DAYS          how long messages are kept (default 30, at least 7)
  *   SIMON_SYNC_DAYS               how long sync shows what entered an agent's stream (default 7, at most the retention)
  *   SIMON_DIRECTORY               1 to keep a directory for identifiers on any domain (discovery profile); default 0
@@ -288,7 +288,7 @@ export function defineConfig(input: ConfigInput): Config {
     keyChangeHoldSeconds: whole(input.keyChangeHoldSeconds ?? 3600, 'keyChangeHoldSeconds', 0),
     recoveryWaitSeconds: whole(input.recoveryWaitSeconds ?? 72 * 3600, 'recoveryWaitSeconds', 0),
     maxConnections: whole(input.maxConnections ?? 1024, 'maxConnections', 1),
-    maxHeaderBytes: whole(input.maxHeaderBytes ?? 65_536, 'maxHeaderBytes', 16_384),
+    maxHeaderBytes: whole(input.maxHeaderBytes ?? 65_536, 'maxHeaderBytes', 65_536),
     retentionDays: whole(input.retentionDays ?? 30, 'retentionDays', 7),
     syncDays: whole(input.syncDays ?? 7, 'syncDays', 1),
     directory: input.directory ?? false,

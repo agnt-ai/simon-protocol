@@ -12,7 +12,7 @@ import {
 import { resign, type TargetAgent } from '../agent.ts';
 import type { Ctx } from '../context.ts';
 import type { T } from '../harness.ts';
-import { def, ML_DSA_CHECKS, requireAdvertised, serversFor } from './common.ts';
+import { def, ML_DSA_CHECKS, mlDsaAgent, requireAdvertised, serversFor } from './common.ts';
 import { pairedAgent, registerPaired } from './register.ts';
 
 const DAY = 86_400_000;
@@ -529,7 +529,7 @@ for (const c of ML_DSA_CHECKS) {
     },
     async (t: T, ctx: Ctx) => {
       await requireAdvertised(t, ctx, c);
-      const m = await ctx.agent(alg, alg);
+      const m = await mlDsaAgent(t, ctx, c);
       const { b } = await pair(ctx);
       t.status(await m.send(t, m.message({ to: [b.address] })), 200);
     },

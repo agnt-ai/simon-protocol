@@ -1092,6 +1092,7 @@ function successions() {
         why: 'three steps, the last from an ML-DSA-65 key to an ML-DSA-87 one',
         ...chain(hana, fixedStep(erin, gwen), fixedStep(gwen, frank), fixedStep(frank, hana)),
       },
+      { why: 'one step from an ML-DSA-87 key down to an ML-DSA-65 one', ...chain(frank, fixedStep(hana, frank)) },
       { why: 'a chain that does not reach for', ...chain(frank, fixedStep(erin, gwen)) },
       { why: 'a step the new key did not sign', ...chain(gwen, fixedStep(erin, gwen, [erin, frank])) },
       { why: 'a step the old key did not sign', ...chain(gwen, fixedStep(erin, gwen, [frank, gwen])) },
