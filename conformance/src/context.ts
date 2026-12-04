@@ -17,6 +17,7 @@ import {
   readKeys,
   serverOrigin,
   timestamp,
+  type AlgorithmName,
   type Json,
   type Envelope,
   type Limits,
@@ -230,7 +231,7 @@ export class Ctx {
    * An agent on the server, registered once per name: by leasing (a key alone), or else on the hosted
    * domain. `alg` picks its key's algorithm.
    */
-  agent(name: string, alg: 'ed25519' | 'ml-dsa-65' = 'ed25519'): Promise<TargetAgent> {
+  agent(name: string, alg: AlgorithmName = 'ed25519'): Promise<TargetAgent> {
     return this.once(`agent ${name}`, async t => {
       const a = new TargetAgent(this.server, generateKey(alg).privateKey);
       const leased = await a.register(t, {}, {}, `register ${name} by leasing`);

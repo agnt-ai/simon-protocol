@@ -3,7 +3,7 @@
 # keeps them:
 #   eval "$(scripts/server-keys.sh)"                 SIMON_SERVER_KEY, and SIMON_DATA_KEY for the application
 #   eval "$(scripts/server-keys.sh --next)"          SIMON_NEXT_SERVER_KEY, announced before a rotation
-#   scripts/server-keys.sh --alg ml-dsa-65           the same with an ML-DSA-65 key
+#   scripts/server-keys.sh --alg ml-dsa-87           the same with an ML-DSA key (ml-dsa-65 or ml-dsa-87)
 # A server key is `<alg>:<base64url 32-byte seed>`, the form server/src/config.ts reads. A comment line
 # gives its public key token, the one the server document lists. Keep the output secret and never commit it.
 set -euo pipefail
@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --next) NAME=SIMON_NEXT_SERVER_KEY ;;
     --alg) ALG="${2:-}"; shift ;;
-    *) echo "usage: $0 [--next] [--alg ed25519|ml-dsa-65]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--next] [--alg ed25519|ml-dsa-65|ml-dsa-87]" >&2; exit 2 ;;
   esac
   shift
 done

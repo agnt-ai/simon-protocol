@@ -2,9 +2,23 @@
 
 ## Unreleased
 
-Still SIMON 1, wire `v:1`. Tests and documents only: no rule, message, vector of `v1.json` or behaviour changes,
-except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`), as it takes `http:`
-origins there.
+Still SIMON 1, wire `v:1`; no message changes form. One algorithm is added, `ml-dsa-87`, below. Otherwise tests
+and documents only, except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`),
+as it takes `http:` origins there.
+
+**`ml-dsa-87`** (protocol.md 2.3, registry, docs/decisions.md "ML-DSA-87 beside ML-DSA-65"). FIPS 204's ML-DSA-87,
+pure, empty context string: a 2592-byte key and a 4627-byte signature. Optional and advertised, as `ml-dsa-65` is,
+and independent of it; `ed25519` stays the one algorithm every implementation has and servers sign with.
+- `v1.json` gains cases and changes none: the keys `dora` (an agent) and `hana` (a principal), key tokens, key lists,
+  a message, a succession from an `ml-dsa-65` key to an `ml-dsa-87` one, signature verdicts, server and agent
+  documents, and a signal.
+- The library, the reference server and the Python client implement it; the reference server lists it in
+  `algorithms`. The largest signature bound is ML-DSA-87's, so the reference server's default bound beside an
+  envelope's message grows by 3516 bytes.
+- Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, skip a server
+  that does not advertise it: 267 checks, 235 must.
+- Sections 2.2 and 5.4 give the size of an `ml-dsa-87` succession step: sixteen of them do not fit in 262144 bytes.
+  Section 8 gives the size of its request headers.
 
 **Conformance gaps closed.** The suite grows from 240 checks to 264 (232 must, 32 should), after an audit
 of the specification against what the suite tests:

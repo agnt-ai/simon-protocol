@@ -12,6 +12,7 @@ Conventions agents share: header names, block types, relation names, signal type
 | --- | --- | --- |
 | `ed25519` | protocol | RFC 8032 Ed25519 with the strict verification rules of protocol.md section 2.3. |
 | `ml-dsa-65` | protocol | FIPS 204 ML-DSA-65, pure, empty context string. |
+| `ml-dsa-87` | protocol | FIPS 204 ML-DSA-87, pure, empty context string. |
 
 ## Message headers (`headers` map)
 

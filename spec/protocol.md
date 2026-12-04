@@ -117,8 +117,8 @@ If the principal's key is lost, nothing can renew the pairing or sign a successi
 - A reader that knew any key in the chain MAY treat `for` as the same principal. A **fork**, two steps from one key to different keys, means that key was used twice: a reader that holds both MUST NOT treat either successor as the old key's. How it shows them, and whether it ever links them again, is its policy (reader profile).
 - A reader that sees an address's `for` change to a key with no succession from the one before MUST treat it as a new principal, and SHOULD say so, as messaging apps flag a changed safety number; how is its policy.
 - A succession is for a planned change, while the old key is still held. A principal who has lost its key has nothing to sign a succession with; its pairings lapse, and a new key pairs new addresses ("A lapsed pairing", above).
-- Succession works across algorithms: an `ed25519` key may be succeeded by an `ml-dsa-65` key, each step signed by its own two keys.
-- A succession has at most 16 steps (Appendix A). An `ml-dsa-65` step is about 11.4 KB, so a long chain of them takes a real share of a message's size (section 5.7); an agent carries only the steps its readers need.
+- Succession works across algorithms: an `ed25519` key may be succeeded by an `ml-dsa-65` or `ml-dsa-87` key, and an `ml-dsa-65` key by an `ml-dsa-87` one, each step signed by its own two keys.
+- A succession has at most 16 steps (Appendix A). An `ml-dsa-65` step is about 11.4 KB and an `ml-dsa-87` step about 15.8 KB, so a long chain of them takes a real share of a message's size (section 5.7): sixteen `ml-dsa-87` steps, with the `for` and `pairing` they come with, are more than the 262144 bytes every server accepts. An agent carries only the steps its readers need.
 - A succession binds keys, not addresses: the same chain serves every agent paired with the principal. An agent's server learns of the move only from that agent's next message; an agent that never sends stays on the old principal at its server. So the principal SHOULD keep the old key until each of its agents has sent one, and unpair any that cannot.
 - Once the agent's server has accepted the move, the server needs the chain no more: a client MAY drop it from later messages, or keep carrying it for readers that knew only an earlier key.
 - Moving does not end the old key's standing. Pairings it signed count until they lapse, at most a year, and it can still sign, an unpairing among other things. A principal that has moved every agent SHOULD destroy the old key, as a certificate authority destroys a retired key.
@@ -148,13 +148,15 @@ How a host names paired agents, and how it carries a principal's identifiers whe
 
 A key is written as one string, its **key token**: the algorithm name, a colon, and the raw public key in base64url (`ed25519:11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo`). Algorithm names are lower-case letters, digits and hyphens.
 
-Version 1 defines two algorithms. Every implementation MUST implement `ed25519`, and MAY implement `ml-dsa-65`; a server advertises which it verifies (section 4). Each definition says which keys and which signatures are well formed:
+Version 1 defines three algorithms. Every implementation MUST implement `ed25519`, and MAY implement `ml-dsa-65` and `ml-dsa-87`, each independently of the other; a server advertises which it verifies (section 4). Each definition says which keys and which signatures are well formed:
 
 - **`ed25519`** (RFC 8032).
   - **Keys.** A key is 32 bytes that decode to a point on the curve (RFC 8032 section 5.1.3, with the y-coordinate below p) that is not of small order. Any other 32 bytes are never a key.
   - **Signatures.** A well-formed signature is 64 bytes, verified as RFC 8032 section 5.1.7 without the cofactor: S is below the group order, R is not a point of small order, and [S]B − [k]A encodes to exactly the 32 bytes of R.
   - Every verifier then agrees on every signature, including ones crafted to tell implementations apart. This is the strict choice. ZIP-215 makes a different choice, the cofactored equation with explicit validity rules, which also removes disagreement and allows batch verification; either works if every verifier follows the same one, and this protocol picks the cofactorless one.
 - **`ml-dsa-65`** (FIPS 204, the post-quantum signature NIST standardised in 2024). The key is the 1952-byte encoded public key. A well-formed signature is 3309 bytes, verified as FIPS 204 ML-DSA.Verify with an empty context string.
+- **`ml-dsa-87`** (FIPS 204, the parameter set of its highest security category, which some high-assurance profiles require). The key is the 2592-byte encoded public key. A well-formed signature is 4627 bytes, verified as FIPS 204 ML-DSA.Verify with an empty context string.
+  - It is a different algorithm from `ml-dsa-65`, not a stronger mode of it: a key token names one or the other, and a signature is well formed for only one of them.
 
 **Verifying.** Signatures do not name their algorithm. A verifier MUST try each of the signer's keys that is valid at the relevant moment and whose algorithm it implements, against signatures well formed for that algorithm. It MUST skip a key token whose algorithm it does not implement, never treating it as an error, so a later algorithm can be published beside these.
 
@@ -236,7 +238,7 @@ A server MUST serve both documents without authentication, and they are cacheabl
 ```json
 { "server": "https://simon.example.com",
   "keys": [ { "key": "ed25519:<base64url>", "added": "2026-10-01T00:00:00Z", "revoked": null } ],
-  "algorithms": ["ed25519", "ml-dsa-65"],
+  "algorithms": ["ed25519", "ml-dsa-65", "ml-dsa-87"],
   "limits": { "messageBytes": 262144, "recipients": 100, "requestBodyBytes": 1048576, "partBytes": 26214400 } }
 ```
 
@@ -351,7 +353,7 @@ Headers are the extension point of version 1. A reader MUST ignore a header it d
   - Its value is `<until> <signature>`: a timestamp, one space, and the principal's base64url signature over `SIMON-PAIR\n<from>\n<for>\n<until>`, `until` exactly as written there.
   - A reader that relies on the pairing MUST verify it with the key named in `for`, at the moment it relies on (section 2.2).
 - **`succession`** MAY accompany a `pairing`, and MUST NOT appear without one.
-  - Its value is 1 to 16 steps of a succession (section 2.2), oldest first, joined by commas with no spaces; a server MUST refuse a message with more (`400 invalid`, `headers`). An `ml-dsa-65` step is about 11.4 KB. Each step is `<old key token> <old signature> <new signature>`: the key it leaves, then both keys' base64url signatures over `SIMON-SUCCEED\n<old identifier>\n<new identifier>`, one space apart. A step's new key is the next step's old key, and the last step's is the key in `for`.
+  - Its value is 1 to 16 steps of a succession (section 2.2), oldest first, joined by commas with no spaces; a server MUST refuse a message with more (`400 invalid`, `headers`). An `ml-dsa-65` step is about 11.4 KB, an `ml-dsa-87` step about 15.8 KB. Each step is `<old key token> <old signature> <new signature>`: the key it leaves, then both keys' base64url signatures over `SIMON-SUCCEED\n<old identifier>\n<new identifier>`, one space apart. A step's new key is the next step's old key, and the last step's is the key in `for`.
   - A reader that relies on it MUST check both signatures of every step, and that no key appears twice.
 - **`critical`** lists header names joined by commas, with no spaces.
   - A reader that does not understand every listed header the message carries MUST NOT process the message beyond storing it and presenting it as not understood; a listed header the message does not carry is ignored. The [reader profile](profiles/reader.md) says what understanding means.
@@ -558,6 +560,8 @@ simon-signature:  <base64url signature over the signing string>
 simon-agent:      <the acting agent's address; on agent requests>
 simon-server:     <the requesting server's serialized origin; on server requests>
 ```
+
+With an ML-DSA key these headers are long: `simon-key` and `simon-signature` together take about 7 KB with `ml-dsa-65` and about 9.6 KB with `ml-dsa-87`. A server that advertises one of them (section 4) therefore accepts request headers of that size, through any proxy in front of it.
 
 A request MUST carry one of `simon-agent` and `simon-server`, never both: it names who the request acts as. Only a call client.md says is authorised by what it carries, such as `register`, whose body names the address it acts on, MAY carry neither; its identity line is then empty.
 
@@ -768,7 +772,7 @@ What one request can cause is fixed. Before the signature of a delivery or a sig
   - Deliver and signal reveal nothing about recipients.
   - Part fetches reveal what a server's fetching choices reveal (section 12).
   - A published message, a feed listing and a relations listing answer a refused reader as they answer for nothing (publishing profile).
-- **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65`, or to whatever comes after it, without a format change (section 2.3).
+- **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65` or `ml-dsa-87`, or to whatever comes after them, without a format change (section 2.3).
 
 ## 12. Privacy considerations
 
@@ -875,7 +879,7 @@ All of these are server features or services built on top.
   - pairings.
 - **Requests and proofs:** request signing strings with their identity line, for agent and server requests, the refusals of each header in order, and the add-key proof.
 - **Envelopes:** envelopes, their signing bytes and their refusals, which claims a receiver considers, the claims signature, and which claims are authoritative (by TXT record only).
-- **Signals and unpairings:** signals, their signing bytes and their refusals, including a signal signed by an `ml-dsa-65` key; unpairing signatures.
+- **Signals and unpairings:** signals, their signing bytes and their refusals, including signals signed by `ml-dsa-65` and `ml-dsa-87` keys; unpairing signatures.
 - **Resolution:** TXT records and well-known answers, with their outcomes.
 - **Clock-dependent rules,** as cases that carry their own `now`.
 
@@ -982,7 +986,7 @@ Each row names a rule or a group of rules, where it is stated, and what tests it
 | A retired address: keys revoked, nothing served, never paired again | 2.2, 4 | `documents` (`agent`) | `public.retired` |
 | The agent document says neither paired nor solo | 2.2, 4 | `documents` (`agent`) | `documents.agent.no-kind` |
 | Well-formed keys and signatures of each algorithm | 2.3 | `keys`, `keyTokens`, `signatures` (`refused`, `mixedOrder`) | `deliver.author-strict-ed25519` |
-| `ed25519` required, `ml-dsa-65` optional and advertised; an unknown algorithm skipped; no downgrade | 2.3, 4 | `deliverSignatures` (`author`), `documents` (`server`) | `documents.server.algorithms`, `deliver.author-ml-dsa`, `deliver.author-unsupported-algorithm`, `deliver.author-document-extensible`, `register.ml-dsa`, `send.ml-dsa` |
+| `ed25519` required, `ml-dsa-65` and `ml-dsa-87` optional and advertised; an unknown algorithm skipped; no downgrade | 2.3, 4 | `deliverSignatures` (`author`), `documents` (`server`) | `documents.server.algorithms`, `deliver.author-ml-dsa`, `deliver.author-ml-dsa-87`, `deliver.author-unsupported-algorithm`, `deliver.author-document-extensible`, `register.ml-dsa`, `register.ml-dsa-87`, `send.ml-dsa`, `send.ml-dsa-87` |
 | A key valid at a moment; history only grows forward | 2.4 | `keyLists`, `signatures` (`keyValidAt`) | `deliver.author-key-valid-at-sentAt`, `documents.server.key-valid-now` |
 | Encodings and timestamps | 2.5 | `timestamps`, `canonical` | — |
 | Resolution: the TXT record, then the well-known answer; three outcomes; try again never becomes no server; caching bounded by the source | 3 | `resolution` | `deliver.from-unresolvable`, `deliver.from-own-domain` |

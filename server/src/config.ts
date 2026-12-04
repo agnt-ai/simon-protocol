@@ -45,6 +45,7 @@ import { isIP } from 'node:net';
 import fs from 'node:fs';
 import {
   ALGORITHM_NAMES,
+  isAlgorithmName,
   fromB64url,
   envelopeBesideBytes,
   MAX_ENVELOPE_EXTRAS_BYTES,
@@ -405,7 +406,7 @@ function readKey(env: NodeJS.ProcessEnv, name: string): KeyObject | null {
   if (!inline) return null;
   const m = /^([a-z0-9-]+):(.+)$/.exec(inline);
   const seed = m && fromB64url(m[2]);
-  if (!m || !ALGORITHM_NAMES.includes(m[1]) || seed?.length !== 32) {
+  if (!m || !isAlgorithmName(m[1]) || seed?.length !== 32) {
     fail(`${name} is <alg>:<base64url of a 32-byte seed>, the alg one of ${ALGORITHM_NAMES.join(', ')}.`);
   }
   return privateKeyFromSeed(m![1], seed!);

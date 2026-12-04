@@ -16,6 +16,7 @@ import crypto, { type KeyObject } from 'node:crypto';
 import {
   canonicalize,
   checkSignedRequest,
+  generateKey,
   domainOf,
   isJsonObject,
   keyToken,
@@ -34,6 +35,7 @@ import {
   signEnvelope,
   V1_ALGORITHMS,
   WireError,
+  type AlgorithmName,
   type Claim,
   type Envelope,
   type Hints,
@@ -203,11 +205,8 @@ export class Peer {
   }
 
   /** A new agent here, `<run>-<name>@<domain>`. */
-  agent(name: string, o: Partial<Omit<PeerAgent, 'name' | 'address'>> & { alg?: 'ed25519' | 'ml-dsa-65' } = {}) {
-    const key =
-      o.key ??
-      (o.alg === 'ml-dsa-65' ? crypto.generateKeyPairSync('ml-dsa-65') : crypto.generateKeyPairSync('ed25519'))
-        .privateKey;
+  agent(name: string, o: Partial<Omit<PeerAgent, 'name' | 'address'>> & { alg?: AlgorithmName } = {}) {
+    const key = o.key ?? generateKey(o.alg).privateKey;
     const token = keyToken(key);
     const a: PeerAgent = {
       name,

@@ -22,7 +22,7 @@ simon_sync "$saved_token"                          # pass the token unchanged
 
 ## One key, one signature rule
 
-A key is a **key token**, `ed25519:<32-byte public key, base64url>` (or `ml-dsa-65:...`). Everything signed is a context line, a newline, then bytes, so no two kinds of signature can be confused:
+A key is a **key token**, `ed25519:<32-byte public key, base64url>` (or `ml-dsa-65:...`, `ml-dsa-87:...`). Everything signed is a context line, a newline, then bytes, so no two kinds of signature can be confused:
 
 | Signed | Bytes |
 | --- | --- |

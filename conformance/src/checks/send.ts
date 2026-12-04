@@ -12,7 +12,7 @@ import {
 import { resign, type TargetAgent } from '../agent.ts';
 import type { Ctx } from '../context.ts';
 import type { T } from '../harness.ts';
-import { def } from './common.ts';
+import { def, ML_DSA_CHECKS } from './common.ts';
 import { pairedAgent, registerPaired } from './register.ts';
 
 const DAY = 86_400_000;
@@ -517,20 +517,21 @@ def(
   },
 );
 
-def(
-  {
-    id: 'send.ml-dsa',
-    section: `${S}, PROTOCOL 2.3`,
-    level: 'must',
-    title: 'An agent with an ML-DSA-65 key sends',
-    expected:
-      '200 for a message signed with ml-dsa-65 by an agent registered with that key, on a server that advertises ml-dsa-65',
-  },
-  async (t: T, ctx: Ctx) => {
-    if (!(await ctx.serverDoc()).doc.algorithms.includes('ml-dsa-65'))
-      t.skip('the server does not advertise ml-dsa-65, which is optional');
-    const m = await ctx.agent('mldsa', 'ml-dsa-65');
-    const { b } = await pair(ctx);
-    t.status(await m.send(t, m.message({ to: [b.address] })), 200);
-  },
-);
+for (const [alg, id, name] of ML_DSA_CHECKS) {
+  def(
+    {
+      id: `send.${id}`,
+      section: `${S}, PROTOCOL 2.3`,
+      level: 'must',
+      title: `An agent with an ${name} key sends`,
+      expected: `200 for a message signed with ${alg} by an agent registered with that key, on a server that advertises ${alg}`,
+    },
+    async (t: T, ctx: Ctx) => {
+      if (!(await ctx.serverDoc()).doc.algorithms.includes(alg))
+        t.skip(`the server does not advertise ${alg}, which is optional`);
+      const m = await ctx.agent(alg, alg);
+      const { b } = await pair(ctx);
+      t.status(await m.send(t, m.message({ to: [b.address] })), 200);
+    },
+  );
+}

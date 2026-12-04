@@ -25,7 +25,7 @@ MONGOMS_DISABLE_POSTINSTALL=1 npm install --silent --no-audit --no-fund "$PACKED
   "mongodb@$(version mongodb)" "mongodb-memory-server@$(version mongodb-memory-server)"
 cat >smoke.ts <<'EOF'
 import assert from 'node:assert/strict';
-import { canonicalize, generateKey, sign, verify } from '@agnt-sdk/simon-protocol';
+import { ALGORITHM_NAMES, canonicalize, generateKey, sign, verify } from '@agnt-sdk/simon-protocol';
 import { createServer, defineConfig, loadConfig, SqliteStore, type Store } from '@agnt-sdk/simon-server';
 import { retractionCapacityContract, storeContract } from '@agnt-sdk/simon-server/contract';
 import { Clock, FakeDns, FakeNet } from '@agnt-sdk/simon-server/testing';
@@ -37,7 +37,7 @@ import * as provenance from '@agnt-sdk/simon-client/provenance';
 import * as wait from '@agnt-sdk/simon-client/wait';
 import * as workspace from '@agnt-sdk/simon-client/workspace';
 
-for (const alg of ['ed25519', 'ml-dsa-65'] as const) {
+for (const alg of ALGORITHM_NAMES) {
   const { privateKey, key } = generateKey(alg);
   const bytes = canonicalize({ alg, text: 'hello' });
   assert.ok(verify(key, bytes, sign(privateKey, bytes)), `${alg} signs and verifies`);
@@ -49,7 +49,7 @@ assert.equal(typeof SimonError, 'function');
 for (const f of [loadConfig, storeContract, retractionCapacityContract, insertOnce, isDuplicate, freshDb, stopMongo])
   assert.equal(typeof f, 'function');
 for (const C of [Clock, FakeDns, FakeNet]) assert.equal(typeof C, 'function');
-console.log('test-built: the packages import by name, and both algorithms sign and verify');
+console.log('test-built: the packages import by name, and every algorithm signs and verifies');
 
 // A server on MongoDB: node:sqlite is never loaded, until a SqliteStore is made.
 const sqliteLoaded = () => (process as unknown as { moduleLoadList: string[] }).moduleLoadList.some(m => /sqlite/.test(m));

@@ -11,7 +11,7 @@ One implementation shows only that its author can read their own spec. A second 
 - **Written from the spec,** that is protocol.md, client.md, the registry and the vectors, **not from this repository's code.** The implementer may read decisions.md for reasons, but not the server, the protocol library or the clients.
 - **By someone outside the team** that wrote the reference, who keeps a log of every question the text did not answer.
 - **In another language,** so that no library is shared: Go, Rust, Python or Java.
-- **Its own crypto bindings** for Ed25519 (strict verification, protocol.md 2.3) and ML-DSA-65, so a library bug in one is not hidden by the same bug in the other.
+- **Its own crypto bindings** for Ed25519 (strict verification, protocol.md 2.3) and ML-DSA (65 and 87), so a library bug in one is not hidden by the same bug in the other.
 
 A port of the reference by its own author is a useful cross-check of bytes (the Python client is one), and is described as that, not as independent.
 

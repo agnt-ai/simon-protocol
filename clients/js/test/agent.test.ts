@@ -614,7 +614,7 @@ describe('the revised wire', () => {
   it("reads the server document's algorithms", async () => {
     const { fake } = setup();
     const doc = await fetchServerDocument(fake.origin, { fetch: fake.fetch });
-    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65']);
+    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65', 'ml-dsa-87']);
   });
 
   it('reports a delivery whose deadline passed as failed, expired', async () => {

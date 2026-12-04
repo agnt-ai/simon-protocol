@@ -25,7 +25,7 @@ const check = await verifyAuthor(message, { signedClaims }); // { verified, unde
 | Option | |
 | --- | --- |
 | `server` | The agent's own server, as an origin. `http:` is accepted for local development. |
-| `key` | The private key: PKCS #8 PEM, or a `KeyObject`. Ed25519 or ML-DSA-65. |
+| `key` | The private key: PKCS #8 PEM, or a `KeyObject`. Ed25519, ML-DSA-65 or ML-DSA-87. |
 | `address?` | The agent's address, once registered. |
 | `for?`, `pairing?` | A paired agent's principal and, for a key principal, its pairing signature. Written into every message. |
 | `fetch?` | Default: the global `fetch`. |
@@ -183,7 +183,7 @@ Node 24 does not run TypeScript from `node_modules`, so `npm run build` compiles
 `@agnt-sdk/simon-cli` and `@agnt-sdk/simon-mcp`) to JavaScript
 with type declarations, and packs each as a tarball in `packed/`. Each commit's build is its own version,
 `0.3.0-g<commit>`, and each package depends on the others of the same build. They run on Node 24.6.0 or
-later, the first with ML-DSA-65 keys, and their declarations use `@types/node`. A release publishes the
+later, the first with ML-DSA keys, and their declarations use `@types/node`. A release publishes the
 same build, at the release's version, to npm (CONTRIBUTING.md, "Releasing").
 
 To install a local build, keep the `@agnt-sdk` scope from every registry, so that nothing a registry
