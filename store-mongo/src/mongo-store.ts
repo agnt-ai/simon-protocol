@@ -489,19 +489,22 @@ export class MongoStore implements Store {
     // ML-DSA token is longer than DocumentDB lets an index key be. Old and new versions must not write at once.
     try {
       for await (const doc of this.#agents.find({}, { projection: { keys: 1, keyIds: 1 } })) {
-        const { keyIds } = withKeyIds(doc.keys);
+        const { keyIds } = withKeyIds(doc.keys ?? []);
         if (JSON.stringify(doc.keyIds) !== JSON.stringify(keyIds))
           await this.#agents.updateOne({ _id: doc._id, keys: doc.keys }, { $set: { keyIds } });
       }
       await this.#index(this.#agents as never, { keyIds: 1 }, { unique: true });
     } catch (e) {
-      if (isDuplicate(e)) throw new Error(`Two agents hold one key; resolve it before this version starts. ${e}`);
+      if (isDuplicate(e))
+        throw new Error(
+          `Two agents hold one key, or two hold none; resolve them in core.agents before this version starts. ${e}`,
+        );
       throw e;
     }
     await this.#retryBuild(async () => {
       if ((await this.#agents.indexes()).some(i => i.name === 'keys.key_1')) await this.#agents.dropIndex('keys.key_1');
     }).catch((e: unknown) => {
-      if (!(e instanceof MongoServerError && e.codeName === 'IndexNotFound')) throw e;
+      if (!(e instanceof MongoServerError && (e.codeName === 'IndexNotFound' || e.code === 27))) throw e;
     });
     for await (const e of this.#inbox.find({ taken: { $exists: false } }))
       await this.#inbox.updateOne({ _id: e._id, taken: { $exists: false } }, { $set: { taken: receivedAt(e) } });

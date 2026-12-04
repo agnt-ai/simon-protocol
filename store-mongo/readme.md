@@ -73,8 +73,14 @@ The index needs no partial filter, so it builds on every DocumentDB version.
 Upgrading from a version before `keyIds`: stop every old process before a new one runs `init()`. An old process
 writing after the upgrade leaves keys the new index does not hold until the next `init()`, and an old process
 starting again rebuilds the index on `keys.key`, which DocumentDB refuses once an ML-DSA key is stored. Mint no
-ML-DSA keys until every process runs this version. A mark, counter or value an earlier version stored under an
-id over 512 bytes (possible on MongoDB, not on DocumentDB) is not found after the upgrade.
+ML-DSA keys until every process runs this version. To roll back to an earlier version, drop the `keyIds_1`
+index first: an earlier version writes agents without `keyIds`, which the index refuses after the first.
+`init()` reads every agent document on each start, to keep `keyIds` in line.
+
+On MongoDB (not DocumentDB, which never held them), a mark, counter or value an earlier version stored under an
+id over 512 bytes is not found after the upgrade. For nonce marks naming an `ml-dsa-65` key, keep the new
+processes down at least five minutes after the old ones stop, so a request signed before the upgrade cannot be
+replayed after it; pending registration codes for such keys are asked for again.
 
 ## Several processes on one database
 
