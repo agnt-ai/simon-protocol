@@ -63,6 +63,13 @@ Every rule is a single-document write with plain update operators (`$set`, `$set
 `$function`, sessions or transactions, and reads only from the primary. A duplicate is recognised by the unique index it hit, from the error's
 key pattern or, when a server sends none, from the index's default name (`isDuplicate(error, field)`).
 
+DocumentDB bounds an index key at 2048 bytes, and an ML-DSA key token is longer (3466 characters for `ml-dsa-87`).
+So the unique index that gives a key to one agent holds `keyIds`, the SHA-256 of each token, not the tokens, and
+a mark, counter or value whose id passes 512 bytes, a nonce mark naming an ML-DSA key for instance, is kept by
+the id's SHA-256. `init()` gives agents an earlier version wrote their `keyIds`, then drops the earlier index
+on `keys.key`. Rolling mixed-version writers are not supported: stop the old processes before the new ones
+run `init()`.
+
 ## Several processes on one database
 
 What the server's background work claims through the store is safe to run in several processes at once;

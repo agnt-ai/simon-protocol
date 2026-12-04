@@ -2,7 +2,9 @@
  * The server's Store on MongoDB and Amazon DocumentDB, verified by the shared contract suite
  * (test/store.test.ts). Each rule is one atomic document write or a unique index:
  *
- *   core.agents      one document per address; a unique index on `keys.key` gives a key to one agent
+ *   core.agents      one document per address; a unique index on `keyIds`, the SHA-256 of each key token,
+ *                    gives a key to one agent (DocumentDB bounds an index key at 2048 bytes, and an ML-DSA
+ *                    token is longer)
  *   core.messages    one per id, the message and claims kept as canonical JSON text (a later version's
  *                    members may be anything); a published one numbered from one counter, to page by; one
  *                    written here with its position in its author's sync stream
@@ -35,6 +37,7 @@ import {
   canonicalize,
   header,
   namedFiles,
+  sha256Hex,
   type AnyMessage,
   type Claim,
   type Hints,
@@ -67,6 +70,8 @@ import { insertOnce, isDuplicate } from './db.ts';
 
 interface AgentDoc extends Omit<Agent, 'address'> {
   _id: string;
+  /** The SHA-256 of each key token, in the order of `keys`, for the unique index; absent on older documents. */
+  keyIds?: string[];
   recoveryMigrated?: boolean;
   recovery?: { value: string; expires: Date | null } | null;
 }
@@ -237,7 +242,13 @@ const authoritySnapshot = (version: AgentDoc['authorityVersion']): Filter<AgentD
 /** After a read-then-write that another write beat: a short random wait, longer each time, before reading again. */
 const backoff = (attempt: number) =>
   new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(100, 2 ** attempt)));
-const key = (scope: string, id: string) => `${scope}\n${id}`;
+/** Ids longer than this are stored by their SHA-256, inside DocumentDB's 2048-byte bound on an index key. */
+const MAX_STORED_ID_BYTES = 512;
+/** A scoped id as a mark, counter or value is kept; a long one (a nonce mark's ML-DSA key) by its SHA-256. */
+const key = (scope: string, id: string) =>
+  `${scope}\n${Buffer.byteLength(id) > MAX_STORED_ID_BYTES ? `sha256:${sha256Hex(id)}` : id}`;
+/** `keys` with the ids the unique index holds, to write together. */
+const withKeyIds = (keys: AgentKey[]) => ({ keys, keyIds: keys.map(k => sha256Hex(k.key)) });
 /** Inbox entries naming one part read for one holder, at most (heldFor). */
 const HELD_ENTRIES = 1000;
 /** Rows of each child collection examined for a missing message per sweep, resuming where the last stopped. */
@@ -418,7 +429,7 @@ export class MongoStore implements Store {
   async init(): Promise<this> {
     const indexes: [Collection<never>, IndexSpecification, CreateIndexesOptions?][] = [
       [this.#retractions, { owner: 1, target: 1, author: 1 }],
-      [this.#agents, { 'keys.key': 1 }, { unique: true }],
+      [this.#agents, { keyIds: 1 }, { unique: true, partialFilterExpression: { keyIds: { $exists: true } } }],
       [this.#messages, { 'parts.sha256': 1 }],
       [this.#messages, { carrier: 1, 'parts.sha256': 1 }],
       [this.#messages, { expires: 1 }],
@@ -451,7 +462,7 @@ export class MongoStore implements Store {
     // Older versions' documents are upgraded by plain operators, one document at a time, as DocumentDB has no
     // update pipelines. Array reservations keep their live writers: each is rewritten only while unchanged.
     // Rolling mixed-version writers are not supported.
-    for (let stuck: string | null = null; ; ) {
+    for (let stuck: string | null = null; ;) {
       const s = await this.#sequences.findOne({ pending: { $type: 'array' } });
       if (!s) break;
       const legacy = s.pending as unknown as { seq: number; at: Date }[];
@@ -463,6 +474,17 @@ export class MongoStore implements Store {
       if (r.matchedCount === 0 && stuck === s._id) throw new Error(`Cannot upgrade the reservations of ${s._id}.`);
       stuck = r.matchedCount === 0 ? s._id : null;
     }
+    // Agents an earlier version wrote learn their key ids, which the unique index now holds; then the index on
+    // the tokens themselves goes, since an ML-DSA token is longer than DocumentDB lets an index key be.
+    for await (const doc of this.#agents.find({ keyIds: { $exists: false } }))
+      await this.#agents.updateOne(
+        { _id: doc._id, keys: doc.keys, keyIds: { $exists: false } },
+        { $set: { keyIds: withKeyIds(doc.keys).keyIds } },
+      );
+    if ((await this.#agents.indexes()).some(i => i.name === 'keys.key_1'))
+      await this.#agents.dropIndex('keys.key_1').catch((e: unknown) => {
+        if (!(e instanceof MongoServerError && e.codeName === 'IndexNotFound')) throw e;
+      });
     for await (const e of this.#inbox.find({ taken: { $exists: false } }))
       await this.#inbox.updateOne({ _id: e._id, taken: { $exists: false } }, { $set: { taken: receivedAt(e) } });
     // Entries an earlier version wrote learn their message's file hashes, a batch of messages at a time.
@@ -543,7 +565,15 @@ export class MongoStore implements Store {
 
   #agent(doc: AgentDoc | null): Agent | null {
     if (!doc) return null;
-    const { _id, recovery: _recovery, recoveryMigrated: _migrated, authorityVersion, recoveryEpoch, ...rest } = doc;
+    const {
+      _id,
+      keyIds: _keyIds,
+      recovery: _recovery,
+      recoveryMigrated: _migrated,
+      authorityVersion,
+      recoveryEpoch,
+      ...rest
+    } = doc;
     return structuredClone({
       address: _id,
       ...rest,
@@ -561,6 +591,7 @@ export class MongoStore implements Store {
       await this.#agents.insertOne({
         _id: address,
         ...structuredClone(rest),
+        ...withKeyIds(structuredClone(rest.keys)),
         authorityVersion: 0,
         recoveryMigrated: true,
         recovery: null,
@@ -568,7 +599,7 @@ export class MongoStore implements Store {
       return 'created' as const;
     } catch (e) {
       if (isDuplicate(e, '_id')) return 'address_taken' as const;
-      if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+      if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
       throw e;
     }
   }
@@ -578,7 +609,7 @@ export class MongoStore implements Store {
   }
 
   async agentByKey(key: string) {
-    return this.#agent(await this.#agents.findOne({ 'keys.key': key }));
+    return this.#agent(await this.#agents.findOne({ keyIds: sha256Hex(key) }));
   }
 
   async addKey(address: string, entry: AgentKey, maxActive: number, admit?: AgentAdmission) {
@@ -599,7 +630,7 @@ export class MongoStore implements Store {
           { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
           {
             $set: {
-              keys,
+              ...withKeyIds(keys),
               ...(doc.authorizedKeys === undefined ? {} : { authorizedKeys: [...doc.authorizedKeys, entry.key] }),
             },
             $inc: { authorityVersion: 1 },
@@ -607,7 +638,7 @@ export class MongoStore implements Store {
         );
         if (r.matchedCount) return 'added' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }
@@ -629,7 +660,7 @@ export class MongoStore implements Store {
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
         {
           $set: {
-            keys,
+            ...withKeyIds(keys),
             ...(doc.authorizedKeys === undefined ? {} : { authorizedKeys: doc.authorizedKeys.filter(k => k !== key) }),
           },
           $inc: { authorityVersion: 1 },
@@ -650,13 +681,13 @@ export class MongoStore implements Store {
         const r = await this.#agents.updateOne(
           { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
           {
-            $set: { keys, recovery: null, authorizedKeys: [entry.key] },
+            $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [entry.key] },
             $inc: { authorityVersion: 1, recoveryEpoch: 1 },
           },
         );
         if (r.matchedCount) return 'replaced' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }
@@ -669,7 +700,10 @@ export class MongoStore implements Store {
       const keys = doc.keys.map(k => (k.key === key ? { ...k } : { ...k, revoked: k.revoked ?? at }));
       const r = await this.#agents.updateOne(
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
-        { $set: { keys, recovery: null, authorizedKeys: [key] }, $inc: { authorityVersion: 1, recoveryEpoch: 1 } },
+        {
+          $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [key] },
+          $inc: { authorityVersion: 1, recoveryEpoch: 1 },
+        },
       );
       if (r.matchedCount) return 'kept' as const;
     }
@@ -692,7 +726,13 @@ export class MongoStore implements Store {
       const r = await this.#agents.updateOne(
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
         {
-          $set: { keys, retiredAt: at, unpairing: unpairing ?? null, recovery: null, authorizedKeys: [] },
+          $set: {
+            ...withKeyIds(keys),
+            retiredAt: at,
+            unpairing: unpairing ?? null,
+            recovery: null,
+            authorizedKeys: [],
+          },
           $inc: { authorityVersion: 1, recoveryEpoch: 1 },
         },
       );
@@ -809,13 +849,13 @@ export class MongoStore implements Store {
             recovery: doc.recovery,
           },
           {
-            $set: { keys, recovery: null, authorizedKeys: [entry.key] },
+            $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [entry.key] },
             $inc: { authorityVersion: 1, recoveryEpoch: 1 },
           },
         );
         if (r.matchedCount) return 'replaced' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }

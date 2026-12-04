@@ -35,6 +35,11 @@ that lacks `ed25519`, which servers sign with to each other.
   bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
   section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
   11.2 says what an ML-DSA key does not protect.
+- `simon-store-mongo` fits DocumentDB's 2048-byte index key, which an ML-DSA key token passes (3466 characters
+  for `ml-dsa-87`; `ml-dsa-65` passed it too). The unique index that gives a key to one agent holds `keyIds`, the
+  SHA-256 of each token, and a mark, counter or value id over 512 bytes (a nonce mark naming an ML-DSA key) is
+  kept by its SHA-256. `init()` gives existing agents their `keyIds` and drops the old `keys.key` index; stop
+  old processes before new ones start. A store contract case covers keys and ids of that length.
 - The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
   not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
 - `REQUIRED_ALGORITHMS` (JavaScript and Python) now names what every server implements and lists, `ed25519` and

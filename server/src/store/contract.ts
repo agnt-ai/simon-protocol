@@ -104,6 +104,26 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         assert.equal(await store.createAgent(agent('ada@a.test', 'k3')), 'address_taken');
       });
 
+      it('holds keys as long as ML-DSA-87 tokens, and ids as long as a nonce mark naming one', async () => {
+        // An ML-DSA-87 key token is 3466 characters: longer than DocumentDB lets one index key be.
+        const long = (c: string) => `ml-dsa-87:${c.repeat(3456)}`;
+        assert.equal(await store.createAgent(agent('pq@a.test', long('A'))), 'created');
+        assert.equal((await store.agentByKey(long('A')))?.address, 'pq@a.test');
+        assert.equal(await store.agentByKey(long('C')), null);
+        assert.equal(await store.createAgent(agent('pq2@a.test', long('A'))), 'key_in_use');
+        assert.equal(await store.addKey('pq@a.test', { key: long('B'), added: at(), revoked: null }, 9), 'added');
+        assert.equal((await store.agentByKey(long('B')))?.address, 'pq@a.test');
+        assert.deepEqual(
+          (await store.agentByAddress('pq@a.test'))?.keys.map(k => k.key),
+          [long('A'), long('B')],
+        );
+        assert.equal(await store.revokeKey('pq@a.test', long('A'), at(1)), 'revoked');
+        const nonce = `${long('A')}\nn0nce`;
+        assert.equal(await store.mark('nonce', nonce, at(600_000), at()), true);
+        assert.equal(await store.marked('nonce', nonce, at(1)), true);
+        assert.equal(await store.marked('nonce', `${long('B')}\nn0nce`, at(1)), false);
+      });
+
       it("moves a paired agent's principal to its successor only from the principal it holds, never once retired", async () => {
         await store.createAgent({ ...agent('ada@a.test', 'k1'), kind: 'paired', principal: 'simon-key:p1' });
         assert.equal(await store.succeedPrincipal('ada@a.test', 'simon-key:p0', 'simon-key:p2'), false, 'stale');
@@ -740,7 +760,7 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         const seen = new Set<string>();
         let writing = true;
         const reader = (async () => {
-          for (let cursor = 0; ; ) {
+          for (let cursor = 0; ;) {
             const last = !writing;
             const page = await store.sync('bob@b.test', cursor, 7, at());
             for (const e of page.messages) seen.add(e.id);

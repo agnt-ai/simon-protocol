@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { VERSION } from '@agnt-sdk/simon-protocol';
+import { sha256Hex, VERSION } from '@agnt-sdk/simon-protocol';
 import type { StoredMessage } from '@agnt-sdk/simon-server';
 import { storeContract, retractionCapacityContract } from '@agnt-sdk/simon-server/contract';
 import type { Collection, Db, Document } from 'mongodb';
@@ -100,6 +100,56 @@ function held(db: Db, hold: Hold): Db {
     },
   });
 }
+
+describe('MongoStore keys within DocumentDB bounds', () => {
+  // DocumentDB bounds an index key at 2048 bytes; MongoDB, which these tests run on, does not, so the bound is
+  // checked on what the store writes.
+  const long = `ml-dsa-87:${'A'.repeat(3456)}`;
+  const agent = (address: string, key: string) => ({
+    address,
+    kind: 'solo' as const,
+    principal: null,
+    keys: [{ key, added: '2026-12-04T00:00:00Z', revoked: null }],
+    mailbox: false,
+    createdAt: '2026-12-04T00:00:00Z',
+    retiredAt: null,
+  });
+
+  it('indexes a key by its SHA-256 and a long mark id by its SHA-256', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    assert.equal(await store.createAgent(agent('pq@a.test', long)), 'created');
+    const doc = await db.collection('core.agents').findOne({ _id: 'pq@a.test' as never });
+    assert.deepEqual(doc?.keyIds, [sha256Hex(long)]);
+    const indexed = (await db.collection('core.agents').indexes()).map(i => Object.keys(i.key).join(','));
+    assert.ok(indexed.includes('keyIds') && !indexed.includes('keys.key'), indexed.join(' '));
+    await store.mark('nonce', `${long}\nn0nce`, '2026-12-04T00:10:00Z', '2026-12-04T00:00:00Z');
+    const marks = await db.collection('core.marks').find().toArray();
+    assert.ok(
+      marks.every(m => Buffer.byteLength(String(m._id)) < 2048),
+      'every mark id fits an index key',
+    );
+    await store.close();
+  });
+
+  it("moves an older store's index on key tokens to key ids, and finds its agents by key", async () => {
+    const db = await freshDb();
+    await db.collection('core.agents').createIndex({ 'keys.key': 1 }, { unique: true });
+    const { address, ...rest } = agent('ada@a.test', 'ed25519:k1');
+    await db.collection('core.agents').insertOne({ _id: address as never, ...rest, authorityVersion: 0 });
+    const store = await new MongoStore(db).init();
+    const doc = await db.collection('core.agents').findOne({ _id: 'ada@a.test' as never });
+    assert.deepEqual(doc?.keyIds, [sha256Hex('ed25519:k1')]);
+    const names = (await db.collection('core.agents').indexes()).map(i => i.name);
+    assert.ok(!names.includes('keys.key_1'), names.join(' '));
+    assert.equal((await store.agentByKey('ed25519:k1'))?.address, 'ada@a.test');
+    assert.equal(await store.createAgent(agent('bob@a.test', 'ed25519:k1')), 'key_in_use');
+    assert.equal((await store.agentByAddress('ada@a.test'))?.keys.length, 1);
+    assert.equal('keyIds' in (await store.agentByAddress('ada@a.test'))!, false, 'key ids stay in the store');
+    await new MongoStore(db).init();
+    await store.close();
+  });
+});
 
 describe('MongoStore sync cursors', () => {
   /**
