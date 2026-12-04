@@ -15,7 +15,7 @@ SIMON delivers one signed message to `name@domain`. The test for every rule here
 
 Nothing in the core is about AI: an agent is just a sender. A feature is in this document only when it has existed for decades in some form, and adding it later would force every server to change. Everything else is a registry entry. [`docs/core.md`](../docs/core.md) maps each idea to core or registry and gives its precedent.
 
-**Status.** SIMON 1, published: its messages carry `"v":1`, and this text is what the reference packages' release 0.3.0 implements. It is declared stable when two independent implementations reproduce every test vector and pass the conformance suite against each other. Until then any rule may change, except that changes to section 1 need an overwhelming reason. Unreleased drafts share version 1; once a version is released, `v` changes only for an incompatible revision (section 10). The npm 0.1.x packages implemented an earlier pre-release draft of this same version; that format is deprecated, not given a number of its own.
+**Status.** SIMON 1, published: its messages carry `"v":1`, and this text is what the reference packages implement: release 0.4.0 all of it but `ml-dsa-87`, which the next release adds. It is declared stable when two independent implementations reproduce every test vector and pass the conformance suite against each other. Until then any rule may change, except that changes to section 1 need an overwhelming reason. Unreleased drafts share version 1; once a version is released, `v` changes only for an incompatible revision (section 10). The npm 0.1.x packages implemented an earlier pre-release draft of this same version; that format is deprecated, not given a number of its own.
 
 **Audience.** Most implementers will be agents. Every rule is stated so it can be implemented without asking anyone. The grammars are in Appendix A, and offline rules are exercised by `spec/vectors/v1.json`; section 15 describes coverage and its limits. The agent-to-server API is in [client.md](client.md), conventions are in [registry.md](registry.md), and the reasoning behind each choice is in [`docs/decisions.md`](../docs/decisions.md).
 
@@ -115,10 +115,11 @@ If the principal's key is lost, nothing can renew the pairing or sign a successi
 - An agent paired with the old key then carries the new one as `for`, with a `pairing` the new key signed, and the chain of steps as its `succession` header (section 5.4), oldest first, from any earlier key it chooses on to `for`. Each step names the one before it.
 - The agent's own server MUST move its record to the new key on the first such message, and MUST hold the agent to the new key from then on (client.md send). No other call is needed.
 - A reader that knew any key in the chain MAY treat `for` as the same principal. A **fork**, two steps from one key to different keys, means that key was used twice: a reader that holds both MUST NOT treat either successor as the old key's. How it shows them, and whether it ever links them again, is its policy (reader profile).
+- A reader that does not implement the algorithm of a key in a step cannot check that step, and treats it as a step that does not verify (section 2.3, "No downgrade"): it links nothing through it, and counts it toward no fork.
 - A reader that sees an address's `for` change to a key with no succession from the one before MUST treat it as a new principal, and SHOULD say so, as messaging apps flag a changed safety number; how is its policy.
 - A succession is for a planned change, while the old key is still held. A principal who has lost its key has nothing to sign a succession with; its pairings lapse, and a new key pairs new addresses ("A lapsed pairing", above).
 - Succession works across algorithms: an `ed25519` key may be succeeded by an `ml-dsa-65` or `ml-dsa-87` key, and an `ml-dsa-65` key by an `ml-dsa-87` one, each step signed by its own two keys.
-- A succession has at most 16 steps (Appendix A). An `ml-dsa-65` step is about 11.4 KB and an `ml-dsa-87` step about 15.8 KB, so a long chain of them takes a real share of a message's size (section 5.7): sixteen `ml-dsa-87` steps, with the `for` and `pairing` they come with, are more than the 262144 bytes every server accepts. An agent carries only the steps its readers need.
+- A succession has at most 16 steps (Appendix A). A step from one `ml-dsa-65` key to another is about 11.4 KB, and from one `ml-dsa-87` key to another about 15.8 KB, so a long chain of them takes a real share of a message's size (section 5.7): sixteen steps between `ml-dsa-87` keys, with the `for` and `pairing` they come with, are more than the 262144 bytes every server accepts. An agent carries only the steps its readers need.
 - A succession binds keys, not addresses: the same chain serves every agent paired with the principal. An agent's server learns of the move only from that agent's next message; an agent that never sends stays on the old principal at its server. So the principal SHOULD keep the old key until each of its agents has sent one, and unpair any that cannot.
 - Once the agent's server has accepted the move, the server needs the chain no more: a client MAY drop it from later messages, or keep carrying it for readers that knew only an earlier key.
 - Moving does not end the old key's standing. Pairings it signed count until they lapse, at most a year, and it can still sign, an unpairing among other things. A principal that has moved every agent SHOULD destroy the old key, as a certificate authority destroys a retired key.
@@ -353,7 +354,7 @@ Headers are the extension point of version 1. A reader MUST ignore a header it d
   - Its value is `<until> <signature>`: a timestamp, one space, and the principal's base64url signature over `SIMON-PAIR\n<from>\n<for>\n<until>`, `until` exactly as written there.
   - A reader that relies on the pairing MUST verify it with the key named in `for`, at the moment it relies on (section 2.2).
 - **`succession`** MAY accompany a `pairing`, and MUST NOT appear without one.
-  - Its value is 1 to 16 steps of a succession (section 2.2), oldest first, joined by commas with no spaces; a server MUST refuse a message with more (`400 invalid`, `headers`). An `ml-dsa-65` step is about 11.4 KB, an `ml-dsa-87` step about 15.8 KB. Each step is `<old key token> <old signature> <new signature>`: the key it leaves, then both keys' base64url signatures over `SIMON-SUCCEED\n<old identifier>\n<new identifier>`, one space apart. A step's new key is the next step's old key, and the last step's is the key in `for`.
+  - Its value is 1 to 16 steps of a succession (section 2.2), oldest first, joined by commas with no spaces; a server MUST refuse a message with more (`400 invalid`, `headers`). A step between two `ml-dsa-65` keys is about 11.4 KB, between two `ml-dsa-87` keys about 15.8 KB. Each step is `<old key token> <old signature> <new signature>`: the key it leaves, then both keys' base64url signatures over `SIMON-SUCCEED\n<old identifier>\n<new identifier>`, one space apart. A step's new key is the next step's old key, and the last step's is the key in `for`.
   - A reader that relies on it MUST check both signatures of every step, and that no key appears twice.
 - **`critical`** lists header names joined by commas, with no spaces.
   - A reader that does not understand every listed header the message carries MUST NOT process the message beyond storing it and presenting it as not understood; a listed header the message does not carry is ignored. The [reader profile](profiles/reader.md) says what understanding means.
@@ -561,7 +562,7 @@ simon-agent:      <the acting agent's address; on agent requests>
 simon-server:     <the requesting server's serialized origin; on server requests>
 ```
 
-With an ML-DSA key these headers are long: `simon-key` and `simon-signature` together take about 7 KB with `ml-dsa-65` and about 9.6 KB with `ml-dsa-87`. A server that advertises one of them (section 4) therefore accepts request headers of that size, through any proxy in front of it.
+With an ML-DSA key these headers are long: `simon-key` and `simon-signature` together take about 7 KB with `ml-dsa-65` and about 9.7 KB with `ml-dsa-87`, beside the other headers of the request and the client API's `simon-hints` (client.md). This protocol sets no bound on request headers; a server that advertises an ML-DSA algorithm (section 4) needs one, in itself and in any proxy in front of it, that admits them. The reference server allows 64 KiB.
 
 A request MUST carry one of `simon-agent` and `simon-server`, never both: it names who the request acts as. Only a call client.md says is authorised by what it carries, such as `register`, whose body names the address it acts on, MAY carry neither; its identity line is then empty.
 
@@ -773,6 +774,7 @@ What one request can cause is fixed. Before the signature of a delivery or a sig
   - Part fetches reveal what a server's fetching choices reveal (section 12).
   - A published message, a feed listing and a relations listing answer a refused reader as they answer for nothing (publishing profile).
 - **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65` or `ml-dsa-87`, or to whatever comes after them, without a format change (section 2.3).
+  - An ML-DSA key protects what it signs. It does not raise the assurance of what binds it to its address: the server's `ed25519` signature on the agent document, DNS and the web's certificate authorities. Nor does it change SHA-256 ids and hashes, or what servers sign for one another with `ed25519`.
 
 ## 12. Privacy considerations
 
@@ -866,7 +868,7 @@ All of these are server features or services built on top.
 
 - **Canonical JSON:** canonical forms and refusals, every escape included.
 - **Addresses and identifiers:** addresses in their wire form, with their length boundaries, and principal identifiers.
-- **Keys:** keys of both algorithms from published seeds, and encodings that are never keys (off-curve points included).
+- **Keys:** keys of each algorithm from published seeds, and encodings that are never keys (off-curve points included).
 - **Key lists and documents:** key lists, and the documents that hold them, readable and unreadable.
 - **Messages:**
   - message ids, signatures and transmitted bytes;

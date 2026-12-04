@@ -9,16 +9,21 @@ as it takes `http:` origins there.
 **`ml-dsa-87`** (protocol.md 2.3, registry, docs/decisions.md "ML-DSA-87 beside ML-DSA-65"). FIPS 204's ML-DSA-87,
 pure, empty context string: a 2592-byte key and a 4627-byte signature. Optional and advertised, as `ml-dsa-65` is,
 and independent of it; `ed25519` stays the one algorithm every implementation has and servers sign with.
-- `v1.json` gains cases and changes none: the keys `dora` (an agent) and `hana` (a principal), key tokens, key lists,
-  a message, a succession from an `ml-dsa-65` key to an `ml-dsa-87` one, signature verdicts, server and agent
-  documents, and a signal.
+- `v1.json` gains cases and changes none of its cases (three descriptions name the new keys and algorithm): the
+  keys `dora` (an agent) and `hana` (a principal), key tokens, key lists, a message, a `for` value, a pairing, a
+  principal, a succession from an `ml-dsa-65` key to an `ml-dsa-87` one, signature verdicts, a signed request,
+  server and agent documents, a signal, a recovery and an unpairing.
 - The library, the reference server and the Python client implement it; the reference server lists it in
   `algorithms`. The largest signature bound is ML-DSA-87's, so the reference server's default bound beside an
   envelope's message grows by 3516 bytes.
 - Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, skip a server
   that does not advertise it: 267 checks, 235 must.
-- Sections 2.2 and 5.4 give the size of an `ml-dsa-87` succession step: sixteen of them do not fit in 262144 bytes.
-  Section 8 gives the size of its request headers.
+- Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
+  bytes. Section 2.2 says what a reader does with a step whose algorithm it does not implement: it treats the step
+  as one that does not verify. Section 8 gives the size of ML-DSA request headers, and section 11.2 says what an
+  ML-DSA key does not protect.
+- The reference server accepts request headers up to 64 KiB, not Node's default 16 KiB, so an `ml-dsa-87` signed
+  send keeps the room `simon-hints` has.
 
 **Conformance gaps closed.** The suite grows from 240 checks to 264 (232 must, 32 should), after an audit
 of the specification against what the suite tests:

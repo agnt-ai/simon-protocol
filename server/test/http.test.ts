@@ -12,6 +12,8 @@ import {
   signMessage,
   signRequest,
   timestamp,
+  type AlgorithmName,
+  type Json,
   type Message,
   VERSION,
 } from '@agnt-sdk/simon-protocol';
@@ -28,18 +30,25 @@ const freePort = () =>
   });
 
 class Agent {
-  readonly key = generateKey().privateKey;
+  readonly key;
   address = '';
   readonly origin: string;
-  constructor(origin: string) {
+  constructor(origin: string, alg: AlgorithmName = 'ed25519') {
     this.origin = origin;
+    this.key = generateKey(alg).privateKey;
   }
-  async call(method: string, target: string, body?: Uint8Array, agent = this.address || undefined) {
+  async call(
+    method: string,
+    target: string,
+    body?: Uint8Array,
+    agent = this.address || undefined,
+    extra: Record<string, string> = {},
+  ) {
     const url = this.origin + target;
     const headers = signRequest(this.key, { method, url, body: body ?? '', agent });
     const res = await fetch(url, {
       method,
-      headers: headers as Record<string, string>,
+      headers: { ...extra, ...(headers as Record<string, string>) },
       body: body && new Uint8Array(body),
     });
     return { status: res.status, json: await res.json() };
@@ -54,7 +63,7 @@ class Agent {
     this.address = res.json.address;
     return res;
   }
-  send(to: string, text: string) {
+  send(to: string, text: string, hints?: Json) {
     const m = signMessage<Message>(
       {
         v: VERSION,
@@ -67,7 +76,8 @@ class Agent {
       },
       this.key,
     );
-    return this.call('POST', '/simon/send', canonicalBytes(m));
+    const extra = hints === undefined ? {} : { 'simon-hints': JSON.stringify(hints) };
+    return this.call('POST', '/simon/send', canonicalBytes(m), undefined, extra);
   }
   async waitForInbox(count: number) {
     for (let i = 0; i < 200; i++) {
@@ -112,6 +122,13 @@ describe('over real HTTP on localhost', () => {
     assert.equal((await bob.send('ada@a.test', 'And back.')).status, 200);
     const [toAda] = await ada.waitForInbox(1);
     assert.equal(toAda.message.parts[0].data, 'And back.');
+  });
+
+  it('takes an ML-DSA-87 request whose hints fill the room an envelope gives them', async () => {
+    const dora = new Agent(servers[0].origin, 'ml-dsa-87');
+    assert.equal((await dora.register('dora@a.test')).status, 200);
+    const hints = { 'bob@b.test': { invite: 'x'.repeat(16_000) } };
+    assert.equal((await dora.send('bob@b.test', 'Long headers.', hints)).status, 200);
   });
 
   it('refuses a body over its cap without reading it all', async () => {

@@ -931,6 +931,7 @@ const headerValues = {
       'tel:+1%20415',
       `simon-key:${erin.key}`,
       `simon-key:${frank.key}`,
+      `simon-key:${hana.key}`,
       'simon-key:x-later:AAAA',
       `simon-key:${erin.key.toUpperCase()}`,
       `SIMON-KEY:${erin.key}`,
@@ -998,6 +999,7 @@ function pairings() {
     cases: [
       { why: 'an Ed25519 principal', ...pair('bob@example.net', erin) },
       { why: 'an ML-DSA-65 principal', ...pair('bob@example.net', frank) },
+      { why: 'an ML-DSA-87 principal', ...pair('bob@example.net', hana) },
       { why: 'signed for another agent', ...pair('bob@example.net', erin, { signedAgent: 'ada@example.com' }) },
       {
         why: 'signed for another principal',
@@ -1381,6 +1383,7 @@ async function requests() {
         'HTTPS://SIMON.EXAMPLE.COM:443/',
       ),
       signed('GET', `/simon/sent/${messageId(question)}`, '', carol, 'carol@example.org'),
+      signed('GET', `/simon/sent/${messageId(question)}`, '', dora, 'dora@example.org'),
       signed('GET', partTarget, '', peerKey, peer, true),
       signed('GET', `/simon/published/${addressSegment(oddAddress)}`, '', ada, asAda),
     ],
@@ -1542,7 +1545,7 @@ function documents() {
   ];
   return {
     about:
-      'Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (ml-dsa-65 is optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.',
+      'Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (ml-dsa-65 and ml-dsa-87 are optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.',
     now: NOW,
     server: server.map(([name, body, origin = ORIGIN]) => ({
       name,
@@ -1712,6 +1715,7 @@ function deliverSignatures() {
     ["the author's key beside one of an algorithm not implemented", [later, keyEntry(ada.key)]],
     ['another Ed25519 key', [keyEntry(bob.key)]],
     ['only an ML-DSA-65 key: one to try, so the signature is bad', [keyEntry(carol.key)]],
+    ['only an ML-DSA-87 key: one to try, so the signature is bad', [keyEntry(dora.key)]],
     ['only a key of an algorithm not implemented', [later]],
     [
       "the author's key revoked before sentAt, beside one of an algorithm not implemented",
@@ -1814,6 +1818,11 @@ function principals() {
       'an agent paired with an ML-DSA-65 key',
       sign(withPairing(frank), bob),
       { kind: 'paired', for: `simon-key:${frank.key}` },
+    ],
+    [
+      'an agent paired with an ML-DSA-87 key',
+      sign(withPairing(hana), bob),
+      { kind: 'paired', for: `simon-key:${hana.key}` },
     ],
     [
       'a key-paired agent with a pairing signed for another agent',
@@ -2216,6 +2225,7 @@ function recoveries() {
     cases: [
       { why: 'an Ed25519 principal', ...recovery('bob@example.net', erin, carol.key) },
       { why: 'an ML-DSA-65 principal', ...recovery('bob@example.net', frank, ada.key) },
+      { why: 'an ML-DSA-87 principal', ...recovery('bob@example.net', hana, ada.key) },
       {
         why: 'signed for another key',
         ...recovery('bob@example.net', erin, carol.key, { agent: 'bob@example.net', newKey: ada.key, at }),
@@ -2254,6 +2264,7 @@ function unpairings() {
     cases: [
       { why: 'an Ed25519 principal', ...unpair('bob@example.net', erin) },
       { why: 'an ML-DSA-65 principal', ...unpair('bob@example.net', frank) },
+      { why: 'an ML-DSA-87 principal', ...unpair('bob@example.net', hana) },
       { why: 'signed for another agent', ...unpair('bob@example.net', erin, 'ada@example.com') },
       {
         why: 'a pairing signature offered as an unpairing',
