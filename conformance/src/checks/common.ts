@@ -4,14 +4,17 @@ import { check, poll, type CheckSpec, type T } from '../harness.ts';
 import type { Ctx } from '../context.ts';
 import type { TargetAgent } from '../agent.ts';
 
-/**
- * The optional algorithms with checks of their own: the name, the suffix of their checks' ids (ML-DSA-65's
- * as the first release named them), and how a title writes it.
- */
+/** The optional algorithms with checks of their own, and the suffix of those checks' ids (ML-DSA-65's as first named). */
 export const ML_DSA_CHECKS = [
-  ['ml-dsa-65', 'ml-dsa', 'ML-DSA-65'],
-  ['ml-dsa-87', 'ml-dsa-87', 'ML-DSA-87'],
+  { alg: 'ml-dsa-65', id: 'ml-dsa' },
+  { alg: 'ml-dsa-87', id: 'ml-dsa-87' },
 ] as const;
+
+/** Skip the check unless the server advertises `alg`, which is optional. */
+export async function requireAdvertised(t: T, ctx: Ctx, alg: string) {
+  if (!(await ctx.serverDoc()).doc.algorithms.includes(alg))
+    t.skip(`the server does not advertise ${alg}, which is optional`);
+}
 
 /** Declare a check that gets the shared context. */
 export const def = (spec: CheckSpec, run: (t: T, ctx: Ctx) => Promise<void>) => check<Ctx>(spec, run);

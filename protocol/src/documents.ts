@@ -37,7 +37,7 @@ export interface ServerDocument {
 }
 
 /** The algorithms version 1 defines (spec section 2.3). */
-export const V1_ALGORITHMS: readonly string[] = Object.freeze(['ed25519', 'ml-dsa-65', 'ml-dsa-87']);
+export const V1_ALGORITHMS: readonly string[] = ALGORITHM_NAMES;
 
 /** The algorithms every server verifies, and so every server document lists; the ML-DSA ones are optional and advertised. */
 export const REQUIRED_ALGORITHMS: readonly string[] = Object.freeze(['ed25519']);

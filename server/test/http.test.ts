@@ -76,7 +76,7 @@ class Agent {
       },
       this.key,
     );
-    const extra = hints === undefined ? {} : { 'simon-hints': JSON.stringify(hints) };
+    const extra: Record<string, string> = hints === undefined ? {} : { 'simon-hints': JSON.stringify(hints) };
     return this.call('POST', '/simon/send', canonicalBytes(m), undefined, extra);
   }
   async waitForInbox(count: number) {

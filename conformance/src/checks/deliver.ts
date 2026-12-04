@@ -26,7 +26,7 @@ import { buildFrom, Prerequisite, type Ctx } from '../context.ts';
 import { sleep, type Res, type T } from '../harness.ts';
 import { LONG_AGO, type PeerAgent } from '../peer.ts';
 import { resign } from '../agent.ts';
-import { awaitSync, def, ML_DSA_CHECKS, readSync } from './common.ts';
+import { awaitSync, def, ML_DSA_CHECKS, requireAdvertised, readSync } from './common.ts';
 
 const S = 'PROTOCOL 6.3';
 const HOUR = 3600;
@@ -1686,18 +1686,17 @@ def(
   },
 );
 
-for (const [alg, id, name] of ML_DSA_CHECKS) {
+for (const { alg, id } of ML_DSA_CHECKS) {
   def(
     {
       id: `deliver.author-${id}`,
       section: `${S} step 11, PROTOCOL 2.3`,
       level: 'must',
-      title: `A server that advertises ${name} verifies it`,
+      title: `A server that advertises ${alg.toUpperCase()} verifies it`,
       expected: `202 for a message signed by an author whose key is ${alg}, to a server whose document lists ${alg}`,
     },
     async (t: T, ctx: Ctx) => {
-      if (!(await ctx.serverDoc()).doc.algorithms.includes(alg))
-        t.skip(`the server does not advertise ${alg}, which is optional`);
+      await requireAdvertised(t, ctx, alg);
       const { m } = await valid(ctx, {}, ctx.peer.agent(alg, { alg }));
       accepted(t, await ctx.deliver(t, ctx.peer.envelope(m)));
     },

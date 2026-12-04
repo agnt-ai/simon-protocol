@@ -4085,6 +4085,12 @@
         "principal": "simon-key:ed25519:EnRbHSv-4w-ibXwM5J8WJTWr65WRQxbtz4ZQ6VLd7g4",
         "succession": "ed25519:7bw8M2IWJR2NL0Cb2B-g1PbBZ4hXMkOoAbG4kTtiaMA  mcZ6O5HbzsGXju-HLyn_2tO5sq1Rc96LF42TEEgwSvtr1uD7aoiCtyAEOuxvixeOacFrTgibTB3UqZK5HqRjAA L36F1Yadiab4H0VLT_kjYiude9ZYFlGAEnsX_6uxIPz8dr8FLSWmm-OSRbA2OuvKmmzC0dHNDv-xe0_J8WqIBQ",
         "steps": null
+      },
+      {
+        "why": "a step to a key of an algorithm not implemented",
+        "principal": "simon-key:x-later:AAAA",
+        "succession": "ed25519:7bw8M2IWJR2NL0Cb2B-g1PbBZ4hXMkOoAbG4kTtiaMA 8s7x-Qdd7zLMmaVvH2z31Xqamhg3afrys_4OrW66QUFTN6WrcRbhzoOKVIHdT7HRUEOaCyX8iu5cNzKRWv-yBg AAAA",
+        "steps": null
       }
     ]
   },
@@ -5942,6 +5948,32 @@
           "algorithms": [
             "ed25519",
             "ml-dsa-65"
+          ],
+          "limits": {
+            "messageBytes": 262144,
+            "recipients": 100,
+            "requestBodyBytes": 1048576,
+            "partBytes": 26214400
+          }
+        }
+      },
+      {
+        "name": "as this release serves it, with every algorithm it verifies",
+        "origin": "https://simon.example.com",
+        "body": "{\"server\":\"https://simon.example.com\",\"keys\":[{\"key\":\"ed25519:ippxyKBT8yjfLhBhEr4gfohgAG0lOX7wx8OiSMR9Xt4\",\"added\":\"2026-10-01T00:00:00Z\",\"revoked\":null}],\"algorithms\":[\"ed25519\",\"ml-dsa-65\",\"ml-dsa-87\"],\"limits\":{\"messageBytes\":262144,\"recipients\":100,\"requestBodyBytes\":1048576,\"partBytes\":26214400}}",
+        "read": {
+          "server": "https://simon.example.com",
+          "keys": [
+            {
+              "key": "ed25519:ippxyKBT8yjfLhBhEr4gfohgAG0lOX7wx8OiSMR9Xt4",
+              "added": "2026-10-01T00:00:00Z",
+              "revoked": null
+            }
+          ],
+          "algorithms": [
+            "ed25519",
+            "ml-dsa-65",
+            "ml-dsa-87"
           ],
           "limits": {
             "messageBytes": 262144,

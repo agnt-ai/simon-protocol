@@ -25,7 +25,7 @@ MONGOMS_DISABLE_POSTINSTALL=1 npm install --silent --no-audit --no-fund "$PACKED
   "mongodb@$(version mongodb)" "mongodb-memory-server@$(version mongodb-memory-server)"
 cat >smoke.ts <<'EOF'
 import assert from 'node:assert/strict';
-import { ALGORITHM_NAMES, canonicalize, generateKey, sign, verify } from '@agnt-sdk/simon-protocol';
+import { canonicalize, generateKey, sign, verify } from '@agnt-sdk/simon-protocol';
 import { createServer, defineConfig, loadConfig, SqliteStore, type Store } from '@agnt-sdk/simon-server';
 import { retractionCapacityContract, storeContract } from '@agnt-sdk/simon-server/contract';
 import { Clock, FakeDns, FakeNet } from '@agnt-sdk/simon-server/testing';
@@ -37,7 +37,7 @@ import * as provenance from '@agnt-sdk/simon-client/provenance';
 import * as wait from '@agnt-sdk/simon-client/wait';
 import * as workspace from '@agnt-sdk/simon-client/workspace';
 
-for (const alg of ALGORITHM_NAMES) {
+for (const alg of ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const) {
   const { privateKey, key } = generateKey(alg);
   const bytes = canonicalize({ alg, text: 'hello' });
   assert.ok(verify(key, bytes, sign(privateKey, bytes)), `${alg} signs and verifies`);

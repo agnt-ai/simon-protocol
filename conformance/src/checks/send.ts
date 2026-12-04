@@ -12,7 +12,7 @@ import {
 import { resign, type TargetAgent } from '../agent.ts';
 import type { Ctx } from '../context.ts';
 import type { T } from '../harness.ts';
-import { def, ML_DSA_CHECKS } from './common.ts';
+import { def, ML_DSA_CHECKS, requireAdvertised } from './common.ts';
 import { pairedAgent, registerPaired } from './register.ts';
 
 const DAY = 86_400_000;
@@ -517,18 +517,17 @@ def(
   },
 );
 
-for (const [alg, id, name] of ML_DSA_CHECKS) {
+for (const { alg, id } of ML_DSA_CHECKS) {
   def(
     {
       id: `send.${id}`,
       section: `${S}, PROTOCOL 2.3`,
       level: 'must',
-      title: `An agent with an ${name} key sends`,
+      title: `An agent with an ${alg.toUpperCase()} key sends`,
       expected: `200 for a message signed with ${alg} by an agent registered with that key, on a server that advertises ${alg}`,
     },
     async (t: T, ctx: Ctx) => {
-      if (!(await ctx.serverDoc()).doc.algorithms.includes(alg))
-        t.skip(`the server does not advertise ${alg}, which is optional`);
+      await requireAdvertised(t, ctx, alg);
       const m = await ctx.agent(alg, alg);
       const { b } = await pair(ctx);
       t.status(await m.send(t, m.message({ to: [b.address] })), 200);

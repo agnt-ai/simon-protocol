@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALGORITHM_NAMES,
+  fromB64url,
+  MAX_SIGNATURE_BYTES,
   canonicalize,
   checkEnvelopeBeside,
   checkEnvelopeShape,
@@ -81,7 +83,19 @@ import {
   type Message,
   type ResolverIO,
 } from '../src/index.ts';
-import { ada, bob, carol, dora, erin, exampleCom, frank, keyEntry, PAIRED_UNTIL, signedQuestion } from './fixtures.ts';
+import {
+  ada,
+  bob,
+  carol,
+  dora,
+  erin,
+  exampleCom,
+  frank,
+  hana,
+  keyEntry,
+  PAIRED_UNTIL,
+  signedQuestion,
+} from './fixtures.ts';
 
 const actsFor: ActsForClaim = {
   type: 'acts-for',
@@ -146,13 +160,18 @@ describe('keys', () => {
   });
 
   it('every random key each algorithm makes is a key, and signs and verifies', () => {
-    for (const alg of ALGORITHM_NAMES) {
+    for (const alg of ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const) {
       const k = generateKey(alg);
       assert.equal(isPublicKey(k.key), true, alg);
       assert.equal(verify(k.key, 'data', sign(k.privateKeyPem, 'data')), true, alg);
       assert.equal(verify(k.key, 'other', sign(k.privateKey, 'data')), false, alg);
       assert.equal(keyToken(k.privateKey), k.key);
     }
+  });
+
+  it('the largest signature bound is the longest signature any algorithm here makes', () => {
+    const longest = Math.max(...ALGORITHM_NAMES.map(alg => fromB64url(sign(generateKey(alg).privateKey, 'x'))!.length));
+    assert.equal(MAX_SIGNATURE_BYTES, longest);
   });
 
   it('a signature is tried only with keys whose algorithm calls it well formed', () => {
@@ -594,7 +613,7 @@ describe('paired and solo agents', () => {
     assert.equal(principalKey('mailto:alice@example.org'), null);
   });
 
-  it('a key principal pairs by signing SIMON-PAIR, the agent, itself and until, with either algorithm', () => {
+  it('a key principal pairs by signing SIMON-PAIR, the agent, itself and until, with each algorithm', () => {
     const until = parsePairing(pairing)!.until;
     assert.equal(
       pairingBytes('bob@example.net', erinPrincipal, until),
@@ -605,8 +624,10 @@ describe('paired and solo agents', () => {
     assert.equal(verifyPairing('ada@example.com', erinPrincipal, pairing, sent), false, 'another agent');
     assert.equal(verifyPairing('bob@example.net', `simon-key:${frank.key}`, pairing, sent), false, 'another principal');
     assert.equal(verifyPairing('bob@example.net', 'mailto:erin@example.org', pairing, sent), false, 'not a key');
-    const pq = `simon-key:${frank.key}`;
-    assert.equal(verifyPairing('bob@example.net', pq, signPairing(frank.privateKey, 'bob@example.net', pq)), true);
+    for (const k of [frank, hana]) {
+      const pq = `simon-key:${k.key}`;
+      assert.equal(verifyPairing('bob@example.net', pq, signPairing(k.privateKey, 'bob@example.net', pq)), true, k.alg);
+    }
   });
 
   it('a pairing lasts a year by default, counts only before its until, and never for more than 366 days', () => {

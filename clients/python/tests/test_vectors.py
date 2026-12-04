@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 from simon import keys as keys_module
+from simon import limits as limits_module
 from simon import mldsa
 from simon import resolution as resolution_module
 from simon.canonical import canonical, parse, signing_bytes
@@ -150,6 +151,10 @@ class VectorCase(unittest.TestCase):
 class Keys(VectorCase):
     section = "keys"
     members = tuple(KEYS)
+
+    def test_largest_signature_bound(self):
+        longest = max(a.signature_bytes for a in keys_module.ALGORITHMS.values())
+        self.assertEqual(limits_module.MAX_SIGNATURE_BYTES, longest)
 
     def test_keys_from_seeds(self):
         for name, k in KEYS.items():

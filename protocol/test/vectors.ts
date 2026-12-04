@@ -57,6 +57,7 @@ import {
   parsePairing,
   isSuccessionValue,
   readSuccession,
+  successionBytes,
   directoryBytes,
   readDirectoryRecord,
   verify,
@@ -1096,6 +1097,17 @@ function successions() {
       { why: 'a step the old key did not sign', ...chain(gwen, fixedStep(erin, gwen, [frank, gwen])) },
       { why: 'a chain back to a key it left', ...chain(erin, fixedStep(erin, gwen), fixedStep(gwen, erin)) },
       { why: 'two spaces in a step', ...chain(gwen, fixedStep(erin, gwen).replace(' ', '  ')) },
+      (() => {
+        // The new key's signature cannot be checked, so nothing is linked; the old key's verifies.
+        const later = 'simon-key:x-later:AAAA';
+        const succession = `${erin.key} ${fixedSign(erin, successionBytes(id(erin), later))} AAAA`;
+        return {
+          why: 'a step to a key of an algorithm not implemented',
+          principal: later,
+          succession,
+          steps: readSuccession(succession, later),
+        };
+      })(),
     ],
   };
 }
@@ -1475,7 +1487,7 @@ async function requests() {
 const serverKeys = [keyEntry(exampleCom.key)];
 
 function documents() {
-  // The algorithms of the first release, so the cases published with it keep their bytes.
+  // The first release's document, algorithms and all, so the cases published with it keep their bytes.
   const doc = { ...serverDocument(ORIGIN, serverKeys), algorithms: ['ed25519', 'ml-dsa-65'] };
   const padTo = (size: number) => {
     const empty = text({ ...doc, pad: '' }).length;
@@ -1483,6 +1495,7 @@ function documents() {
   };
   const server: [string, string, string?][] = [
     ['as served', text(doc)],
+    ['as this release serves it, with every algorithm it verifies', text(serverDocument(ORIGIN, serverKeys))],
     ['with members readers do not know, the old v among them', text({ v: 1, ...doc, contact: 'ops@example.com' })],
     [
       'naming its origin with a default port and a trailing slash',
