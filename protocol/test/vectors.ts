@@ -1088,6 +1088,7 @@ function successions() {
         why: 'two steps, the second to an ML-DSA-65 key',
         ...chain(frank, fixedStep(erin, gwen), fixedStep(gwen, frank)),
       },
+      { why: 'one step from an Ed25519 key to an ML-DSA-87 one', ...chain(hana, fixedStep(erin, hana)) },
       {
         why: 'three steps, the last from an ML-DSA-65 key to an ML-DSA-87 one',
         ...chain(hana, fixedStep(erin, gwen), fixedStep(gwen, frank), fixedStep(frank, hana)),
@@ -1203,7 +1204,7 @@ function mlDsaSignatures() {
   ];
   return {
     about:
-      'ML-DSA signatures of the right length over signingBytes of the message named, with the key given: verifies is the verdict. Each refused case changes one thing in a valid signature: the challenge c-tilde, the message, or the encoded hint h (FIPS 204 Algorithm 21), whose last bytes count the hints of each row and whose first omega bytes list their positions, increasing within a row, then zero.',
+      'ML-DSA signatures of the right length over signingBytes of the message named, with the key given: verifies is the verdict. Each refused case changes one thing in a valid signature: the challenge c-tilde, the message, or the encoded hint h (FIPS 204 Algorithm 21), whose last bytes count the hints of each row and whose first omega bytes list their positions, strictly increasing within a row, then zero.',
     message: 'question with a for header',
     cases: sets.flatMap(({ k, cBytes, l, omega, rows }) => {
       const sig = Buffer.from(fixedSign(k, data), 'base64url');
@@ -1237,6 +1238,20 @@ function mlDsaSignatures() {
               sig.subarray(0, h + first),
               Buffer.from([sig[h + first + 1], sig[h + first]]),
               sig.subarray(h + first + 2),
+            ]),
+          ),
+          verifies: false,
+        },
+        {
+          // The row's first position written twice, the rest moved up and every count from that row on one higher:
+          // the same hints, so only the strictly increasing rule refuses it.
+          why: `${name}: a hint position repeated within a row`,
+          signature: b64url(
+            Buffer.concat([
+              sig.subarray(0, h + first + 1),
+              sig.subarray(h + first, h + counts[rows - 1]),
+              Buffer.alloc(omega - counts[rows - 1] - 1),
+              Buffer.from(counts.map((end, i) => (i >= row ? end + 1 : end))),
             ]),
           ),
           verifies: false,

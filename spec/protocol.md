@@ -163,7 +163,7 @@ Version 1 defines three algorithms. Every implementation MUST implement `ed25519
 
 **No downgrade.** A signer whose every key valid at the moment is of an algorithm the verifier does not implement cannot be verified by it. The verifier MUST then fail explicitly, as a receiving server answers a message's author `403 unsupported_algorithm` (section 6.3), and MUST NOT accept anything on weaker evidence. An agent's own server that does not implement the algorithm of a key it must check, a principal's in a pairing, succession, unpairing or recovery among them, MUST refuse the call rather than accept it unchecked. Since every peer implements `ed25519`, a server MUST sign what it sends other servers, envelopes, claims, signals and requests, with an `ed25519` key; an author who wants to reach servers built before `ml-dsa-87` was required, which may implement only `ed25519`, keeps an `ed25519` key.
 
-**Key generation.** Each private key has a seed of its own: a seed MUST NOT serve two keys, of one algorithm or of two. A key made for use comes from fresh randomness or a secret only its holder knows; the published vectors' seeds are public, and their keys are for tests only.
+**Key generation.** A seed MUST NOT serve keys of two algorithms. A key made for use comes from a cryptographically secure random source, or is derived from one by a keyed function; the published vectors' seeds are public, and their keys are for tests only.
 
 **Retiring an algorithm.** An agent that holds keys of two algorithms is only as strong as the weaker one. Moving to a new algorithm therefore means revoking the keys of the old one. Servers publish the algorithms they implement (section 4), so an author can tell which recipients can verify a key it is about to rely on.
 
@@ -246,7 +246,7 @@ A server MUST serve both documents without authentication, and they are cacheabl
 ```
 
 - `server` equals the origin it was fetched from. A reader MUST refuse a server document that names another.
-- `algorithms` lists every signature algorithm the server verifies, `ed25519` and `ml-dsa-87` always among them (section 2.3). A reader MUST refuse a server document whose `algorithms` lacks `ed25519`, and MUST NOT refuse one only because it lacks `ml-dsa-87`: servers built before `ml-dsa-87` was required list `ed25519` alone or with `ml-dsa-65`.
+- `algorithms` lists every signature algorithm the server verifies. A server MUST list `ed25519` and `ml-dsa-87` (section 2.3). A reader MUST refuse a server document whose `algorithms` lacks `ed25519`, and MUST NOT refuse one only because it lacks `ml-dsa-87`: servers built before `ml-dsa-87` was required list `ed25519` alone or with `ml-dsa-65`.
 - `limits` are the values this server enforces where the protocol lets a server go higher. All four are required, and each is a positive safe integer at least the protocol's minimum (section 9). Fixed rules, such as time windows and part and header counts, are not published, because no server may change them.
 
 **The agent document.** `GET https://<server>/simon/agents/<address>` returns the document below, or `404 not_found`. The address goes in the path as one segment, written with a literal `@`.
@@ -777,6 +777,7 @@ What one request can cause is fixed. Before the signature of a delivery or a sig
   - A published message, a feed listing and a relations listing answer a refused reader as they answer for nothing (publishing profile).
 - **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65` or `ml-dsa-87`, or to whatever comes after them, without a format change (section 2.3).
   - An ML-DSA key protects what it signs. It does not raise the assurance of what binds it to its address: the server's signature on the agent document, DNS and the web's certificate authorities. Nor does it change SHA-256 ids and hashes, or what servers sign for one another with `ed25519`.
+  - A principal that moves from a classical key to an ML-DSA one by succession gives its successor no post-quantum standing with readers and hosts that honour the old key: whoever recovers the old key can still unpair the principal's agents and fork the chain (section 2.2), since a moved-on key keeps its standing. A principal that wants that standing pairs its agents with a fresh key instead.
 
 ## 12. Privacy considerations
 

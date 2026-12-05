@@ -19,7 +19,8 @@ that lacks `ed25519`, which servers sign with to each other.
   verdicts, a signed request, server documents (one as this release serves it, with all three algorithms), an
   agent document, a signal, a recovery and an unpairing.
   A new section, `mlDsaSignatures`, holds signatures of the right length that every verifier refuses (c-tilde,
-  message, hint order, padding and counts), for both ML-DSA sets. Four descriptions name the new keys and
+  message, hint order, a repeated hint position, padding and counts), for both ML-DSA sets, and a succession straight
+  from an `ed25519` key to an `ml-dsa-87` one. Four descriptions name the new keys and
   algorithm, and the signals' server keys gain an `ml-dsa-87` one, so existing signal cases are judged against a
   longer list, with the same verdicts.
 - The library, the reference server and the Python client implement it; the reference server lists it in
@@ -34,7 +35,8 @@ that lacks `ed25519`, which servers sign with to each other.
 - Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
   bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
   section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
-  11.2 says what an ML-DSA key does not protect.
+  11.2 says what an ML-DSA key does not protect, including that a principal moved by succession from a classical
+  key keeps that key's standing: a fresh key is what gives post-quantum standing.
 - `simon-store-mongo` fits DocumentDB's 2048-byte index key, which an ML-DSA key token passes (3466 characters
   for `ml-dsa-87`; `ml-dsa-65` passed it too). The unique index that gives a key to one agent holds `keyIds`, the
   SHA-256 of each token (a plain unique index, no partial filter), and a mark, counter or value id over 512 bytes
