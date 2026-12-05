@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALGORITHM_NAMES,
+  isAlgorithmName,
   fromB64url,
   MAX_SIGNATURE_BYTES,
   canonicalize,
@@ -170,7 +171,9 @@ describe('keys', () => {
   });
 
   it('the largest signature bound is the longest signature any algorithm here makes', () => {
-    const longest = Math.max(...ALGORITHM_NAMES.map(alg => fromB64url(sign(generateKey(alg).privateKey, 'x'))!.length));
+    const longest = Math.max(
+      ...ALGORITHM_NAMES.filter(isAlgorithmName).map(alg => fromB64url(sign(generateKey(alg).privateKey, 'x'))!.length),
+    );
     assert.equal(MAX_SIGNATURE_BYTES, longest);
   });
 

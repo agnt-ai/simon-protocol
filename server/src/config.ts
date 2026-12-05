@@ -152,7 +152,8 @@ export interface Config {
   maxConnections: number;
   /**
    * Bytes of request headers the HTTP server accepts. An ML-DSA-87 key and signature take about 10 KB of a
-   * signed request (spec section 8), and `simon-hints` up to three times its 16 KiB once escaped to ASCII.
+   * signed request (spec section 8). `simon-hints` may hold 16 KiB of hints, which escaping to ASCII can grow
+   * up to six times (control characters; most text far less), so the default admits ordinary hints at their room.
    */
   maxHeaderBytes: number;
   retentionDays: number;
@@ -275,9 +276,11 @@ export function defineConfig(input: ConfigInput): Config {
     dev,
     hostedDomains: domains(input.hostedDomains ?? [], 'hostedDomains'),
     leaseDomain: input.leaseDomain ? domains([input.leaseDomain], 'leaseDomain')[0] : null,
-    serverKey:
+    serverKey: ed25519Only(
       input.serverKey ?? (dev ? crypto.generateKeyPairSync('ed25519').privateKey : fail('serverKey is required.')),
-    nextServerKey: input.nextServerKey ?? null,
+      'serverKey',
+    ),
+    nextServerKey: input.nextServerKey ? ed25519Only(input.nextServerKey, 'nextServerKey') : null,
     database: input.database ?? 'simon.sqlite',
     port: whole(input.port ?? 8080, 'port', 0, 65535),
     trustedClaimServers: origins(input.trustedClaimServers ?? [], 'trustedClaimServers'),
@@ -397,6 +400,13 @@ function readTls(env: NodeJS.ProcessEnv): Config['tls'] {
     fail(`SIMON_TLS_CERT_FILE and SIMON_TLS_KEY_FILE are a PEM certificate and its key: ${(e as Error).message}`);
   }
   return tls;
+}
+
+/** A server signs what it sends other servers with an `ed25519` key (spec section 2.3). */
+function ed25519Only(key: KeyObject, name: string): KeyObject {
+  if (key.asymmetricKeyType !== 'ed25519')
+    fail(`${name} is a ${key.asymmetricKeyType} key; a server signs with an ed25519 key (spec section 2.3).`);
+  return key;
 }
 
 /** `<alg>:<base64url seed>` from `NAME`, or a PKCS #8 PEM from `NAME_FILE`; never both. */

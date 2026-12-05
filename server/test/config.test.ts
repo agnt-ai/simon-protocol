@@ -80,6 +80,8 @@ describe('configuration', () => {
       { SIMON_SERVER_KEY: undefined },
       { SIMON_SERVER_KEY: 'ed25519:short' },
       { SIMON_SERVER_KEY: `rsa:${seed}` },
+      { SIMON_SERVER_KEY: `ml-dsa-87:${seed}` },
+      { SIMON_NEXT_SERVER_KEY: `ml-dsa-65:${seed}` },
       { SIMON_HOSTED_DOMAINS: 'not a domain' },
       { SIMON_LEASE_DOMAIN: 'example.com', SIMON_HOSTED_DOMAINS: 'example.com' },
       { SIMON_PORT: '70000' },

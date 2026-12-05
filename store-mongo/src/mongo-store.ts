@@ -548,7 +548,7 @@ export class MongoStore implements Store {
         { $set: { generation: randomUUID() } },
       );
     // Startup migration is drained/exclusive. A permanent checkpoint excludes future new accounts.
-    const checkpoint = key('migration', 'sync-history-gap-v1');
+    const checkpoint = scoped('migration', 'sync-history-gap-v1');
     if (!(await this.#values.findOne({ _id: checkpoint }))) {
       const ambiguous = await this.#messages.findOne({
         deleted: { $ne: true },
@@ -560,7 +560,7 @@ export class MongoStore implements Store {
       if (ambiguous)
         for await (const a of this.#agents.find({}))
           await insertOnce(
-            () => this.#values.insertOne({ _id: key('sync-history-gap', a._id), value: 'true', expires: null }),
+            () => this.#values.insertOne({ _id: scoped('sync-history-gap', a._id), value: 'true', expires: null }),
             '_id',
           );
       await insertOnce(() => this.#values.insertOne({ _id: checkpoint, value: 'true', expires: null }), '_id');
@@ -2432,7 +2432,7 @@ export class MongoStore implements Store {
     limit: number,
     projection: Document,
   ): Promise<T[]> {
-    const mark = key('sweep-position', name);
+    const mark = scoped('sweep-position', name);
     const from = await this.#values.findOne({ _id: mark });
     const after = from?.value ? (JSON.parse(from.value) as string) : null;
     const rows = (await collection

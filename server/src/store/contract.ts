@@ -219,6 +219,8 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         await store.createAgent(agent('bob@a.test', 'kb'));
         assert.equal(await store.replaceKeys('ada@a.test', { key: 'kb', added: at(5), revoked: null }), 'key_in_use');
         assert.equal(await store.replaceKeys('ada@a.test', { key: 'k2', added: at(5), revoked: null }), 'replaced');
+        assert.equal((await store.agentByKey('k2'))?.address, 'ada@a.test', 'the new key finds its agent');
+        assert.equal(await store.createAgent(agent('cy@a.test', 'k2')), 'key_in_use', 'and is held by it alone');
         const keys = (await store.agentByAddress('ada@a.test'))!.keys;
         assert.deepEqual(
           keys.map(k => [k.key, k.revoked]),
@@ -421,6 +423,7 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
           await store.completeRecovery('ada@a.test', { key: 'k2', added: at(6), revoked: null }, pending),
           'replaced',
         );
+        assert.equal((await store.agentByKey('k2'))?.address, 'ada@a.test', 'the recovered key finds its agent');
         assert.equal(await epoch('ada@a.test'), 2, 'completed');
         await store.beginRecovery('ada@a.test', proof('k3'), at(HOUR), at(7));
         await store.sweep(at(2 * HOUR), at(2 * HOUR));

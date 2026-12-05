@@ -1194,7 +1194,8 @@ function signatures() {
 
 /**
  * ML-DSA signatures of the right length that every verifier refuses (FIPS 204 Algorithms 8 and 21), made from
- * one kept signature per parameter set so each case breaks exactly one check.
+ * one kept signature per parameter set, each case changing one thing in it. A verifier's other checks may refuse
+ * a case too: black-box cases cannot isolate every check, and none tests the norm of z.
  */
 function mlDsaSignatures() {
   const data = signingBytes('SIMON-MESSAGE', question);

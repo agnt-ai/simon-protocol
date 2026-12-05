@@ -32,7 +32,7 @@ Until arrivals and inbox events are claimed too, a deployment of several copies 
 - **What it learns about senders** is keyed by carrier origin and by registrable domain (the Public Suffix List's organizational domain), because new subdomains cost an attacker nothing.
 - **Failed signature checks** count against the sender before any more work is done for it.
 - **Connections:** short connect timeouts, and a bound on concurrent outbound connections per destination and in total.
-- **Request headers** are bounded at `SIMON_MAX_HEADER_BYTES`, 64 KiB by default: an ML-DSA-87 signed request takes about 10 KB before `simon-hints`, which may be three times its 16 KiB once escaped to ASCII. Headers arrive before any signature is checked, so header buffers can take about `SIMON_MAX_CONNECTIONS` times that, 64 MiB at the defaults, held at most `headersTimeout` (10 s) per connection. Size the two together, and give any proxy in front the same header room.
+- **Request headers** are bounded at `SIMON_MAX_HEADER_BYTES`, 64 KiB by default: an ML-DSA-87 signed request takes about 10 KB before `simon-hints`, which may hold 16 KiB of hints that escaping to ASCII can grow up to six times (control characters; most text far less): the default admits ordinary hints at their room, and an operator whose agents send such hints raises it. Headers arrive before any signature is checked, so header buffers can take about `SIMON_MAX_CONNECTIONS` times that, 64 MiB at the defaults, held at most `headersTimeout` (10 s) per connection. Size the two together, and give any proxy in front the same header room.
 
 ## Delivering
 

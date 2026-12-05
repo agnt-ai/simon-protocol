@@ -169,6 +169,28 @@ describe('MongoStore keys within DocumentDB bounds', () => {
     await store.close();
   });
 
+  it('keeps counters and values with ML-DSA-65-length ids within the bound, and reads them back', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    const id = `ml-dsa-65:${'B'.repeat(2603)}\nn0nce`; // an ML-DSA-65 key token is 2613 characters
+    const now = '2026-12-04T00:00:00Z';
+    const later = '2026-12-04T01:00:00Z';
+    assert.equal(await store.count('rate', id, later, now), 1);
+    assert.equal(await store.count('rate', id, later, now), 2);
+    await store.setValue('code', id, { n: 1 }, later);
+    assert.deepEqual(await store.value('code', id, now), { n: 1 });
+    assert.equal(await store.renewValue('code', id, { n: 1 }, later), true);
+    assert.deepEqual(await store.valueOnce('pairing-scope', id, { n: 2 }, null, now), { n: 2 });
+    assert.equal(await store.releaseValue('code', id, { n: 1 }), true);
+    for (const name of ['core.counters', 'core.values'])
+      for (const doc of await db.collection(name).find().toArray())
+        assert.ok(
+          Buffer.byteLength(String(doc._id)) < 2048,
+          `${name} keeps a ${Buffer.byteLength(String(doc._id))}-byte id`,
+        );
+    await store.close();
+  });
+
   it('keeps an id that begins sha256: apart from the digest of a long id', async () => {
     const store = await new MongoStore(await freshDb()).init();
     const long = 'x'.repeat(600);

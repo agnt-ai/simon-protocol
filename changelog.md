@@ -47,6 +47,10 @@ that lacks `ed25519`, which servers sign with to each other.
   ids of that length.
 - The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
   not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
+- The reference server refuses a server key that is not `ed25519` (`SIMON_SERVER_KEY`, `SIMON_NEXT_SERVER_KEY`,
+  `defineConfig`), as section 2.3 requires of what servers sign; `scripts/server-keys.sh` no longer takes `--alg`.
+- A conformance test plants a server that refuses `ml-dsa-87` keys and checks that `register.ml-dsa-87` and
+  `send.ml-dsa-87` fail, not skip.
 - `REQUIRED_ALGORITHMS` (JavaScript and Python) now names what every server implements and lists, `ed25519` and
   `ml-dsa-87`. It is no longer what a reader requires of a server document: a reader requires `ed25519` alone.
 
