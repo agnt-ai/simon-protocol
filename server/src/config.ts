@@ -7,7 +7,7 @@
  *   SIMON_DEV                     1: development (http and local hosts, codes logged, a throwaway key)
  *   SIMON_HOSTED_DOMAINS          domains whose names agents take at once, comma separated
  *   SIMON_LEASE_DOMAIN            the domain addresses are leased on, for `register` with a key alone
- *   SIMON_SERVER_KEY              the signing key: <alg>:<base64url 32-byte seed>               or ..._FILE
+ *   SIMON_SERVER_KEY              the signing key: ed25519:<base64url 32-byte seed>             or ..._FILE
  *   SIMON_SERVER_KEY_FILE         the signing key as a PKCS #8 PEM file
  *   SIMON_NEXT_SERVER_KEY         a key announced for rotation: listed, not yet used           or ..._FILE
  *   SIMON_NEXT_SERVER_KEY_FILE
@@ -45,8 +45,6 @@ import crypto, { type KeyObject } from 'node:crypto';
 import { isIP } from 'node:net';
 import fs from 'node:fs';
 import {
-  ALGORITHM_NAMES,
-  isAlgorithmName,
   fromB64url,
   envelopeBesideBytes,
   MAX_ENVELOPE_EXTRAS_BYTES,
@@ -405,7 +403,9 @@ function readTls(env: NodeJS.ProcessEnv): Config['tls'] {
 /** A server signs what it sends other servers with an `ed25519` key (spec section 2.3). */
 function ed25519Only(key: KeyObject, name: string): KeyObject {
   if (key.asymmetricKeyType !== 'ed25519')
-    fail(`${name} is a ${key.asymmetricKeyType} key; a server signs with an ed25519 key (spec section 2.3).`);
+    fail(
+      `${name} (SIMON_SERVER_KEY or SIMON_NEXT_SERVER_KEY) is a ${key.asymmetricKeyType} key; a server signs with an ed25519 key (spec section 2.3).`,
+    );
   return key;
 }
 
@@ -424,8 +424,8 @@ function readKey(env: NodeJS.ProcessEnv, name: string): KeyObject | null {
   if (!inline) return null;
   const m = /^([a-z0-9-]+):(.+)$/.exec(inline);
   const seed = m && fromB64url(m[2]);
-  if (!m || !isAlgorithmName(m[1]) || seed?.length !== 32) {
-    fail(`${name} is <alg>:<base64url of a 32-byte seed>, the alg one of ${ALGORITHM_NAMES.join(', ')}.`);
+  if (!m || m[1] !== 'ed25519' || seed?.length !== 32) {
+    fail(`${name} is ed25519:<base64url of a 32-byte seed>.`);
   }
   return privateKeyFromSeed(m![1], seed!);
 }

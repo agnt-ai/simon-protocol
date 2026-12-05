@@ -777,7 +777,7 @@ What one request can cause is fixed. Before the signature of a delivery or a sig
   - A published message, a feed listing and a relations listing answer a refused reader as they answer for nothing (publishing profile).
 - **Algorithms.** SHA-256 keeps a 128-bit margin against quantum search, so ids keep it. Signatures can move to `ml-dsa-65` or `ml-dsa-87`, or to whatever comes after them, without a format change (section 2.3).
   - An ML-DSA key protects what it signs. It does not raise the assurance of what binds it to its address: the server's signature on the agent document, DNS and the web's certificate authorities. Nor does it change SHA-256 ids and hashes, or what servers sign for one another with `ed25519`.
-  - A principal that moves from a classical key to an ML-DSA one by succession gives its successor no post-quantum standing with readers and hosts that honour the old key: whoever recovers the old key can still unpair the principal's agents and fork the chain (section 2.2), since a moved-on key keeps its standing. A principal that wants that standing pairs its agents with a fresh key instead.
+  - A principal that moves from a classical key to an ML-DSA one by succession gives its successor no post-quantum standing with readers and hosts that honour the old key: whoever recovers the old key keeps everything the Successions bullet below gives a moved-on key: it can unpair the principal's agents, fork the chain, and, with readers that saw only its own step, take the principal's place. A principal that wants that standing unpairs its agents and pairs new addresses with a fresh ML-DSA key (section 2.2).
 
 ## 12. Privacy considerations
 

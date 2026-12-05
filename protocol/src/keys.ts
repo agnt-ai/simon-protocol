@@ -96,7 +96,7 @@ const NAMES = ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const;
 export type AlgorithmName = (typeof NAMES)[number];
 
 /** Those algorithms, as a server document's `algorithms` lists them. */
-export const ALGORITHM_NAMES: readonly string[] = Object.freeze([...NAMES]);
+export const ALGORITHM_NAMES: string[] = [...NAMES];
 
 /** An ML-DSA parameter set (FIPS 204), whose pkDecode reads any key of the right length as a key. */
 const mlDsa = (alg: string, keyBytes: number, signatureBytes: number, seedPrefix: string): Algorithm => ({

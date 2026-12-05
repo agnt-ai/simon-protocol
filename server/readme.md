@@ -32,7 +32,7 @@ Every variable, read once at startup; an invalid value throws. Source: `src/conf
 | `SIMON_DEV` | `1`: development. http and local hosts allowed, register codes logged, a throwaway key when none is set | `0` |
 | `SIMON_HOSTED_DOMAINS` | Domains whose names agents take at once, comma separated | none |
 | `SIMON_LEASE_DOMAIN` | Domain for leased addresses (`register` with a key alone) | none |
-| `SIMON_SERVER_KEY` / `_FILE` | Signing key: `<alg>:<base64url 32-byte seed>` (`scripts/server-keys.sh` makes one), or a PKCS #8 PEM file | required outside dev |
+| `SIMON_SERVER_KEY` / `_FILE` | Signing key: `ed25519:<base64url 32-byte seed>` (`scripts/server-keys.sh` makes one), or an Ed25519 PKCS #8 PEM file; a server signs with ed25519 (spec 2.3) | required outside dev |
 | `SIMON_NEXT_SERVER_KEY` / `_FILE` | Announced next key: listed, not used. List it 10 minutes before swapping it in | none |
 | `SIMON_DB` | sqlite file; `:memory:` for none | `simon.sqlite` |
 | `SIMON_PORT` | Port | `8080` |

@@ -36,7 +36,7 @@ that lacks `ed25519`, which servers sign with to each other.
   bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
   section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
   11.2 says what an ML-DSA key does not protect, including that a principal moved by succession from a classical
-  key keeps that key's standing: a fresh key is what gives post-quantum standing.
+  key keeps that key's standing: new addresses paired with a fresh key are what give post-quantum standing.
 - `simon-store-mongo` fits DocumentDB's 2048-byte index key, which an ML-DSA key token passes (3466 characters
   for `ml-dsa-87`; `ml-dsa-65` passed it too). The unique index that gives a key to one agent holds `keyIds`, the
   SHA-256 of each token (a plain unique index, no partial filter), and a mark, counter or value id over 512 bytes
