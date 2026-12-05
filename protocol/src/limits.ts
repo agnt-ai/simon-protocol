@@ -32,8 +32,8 @@ export const MAX_ALT_BYTES = 1024;
 /** Claims in one envelope, and claims and hints together in canonical bytes (`{"claims":..,"hints":..}`). */
 export const MAX_CLAIMS = 16;
 export const MAX_ENVELOPE_EXTRAS_BYTES = 16_384;
-/** The largest signature an algorithm here makes, in bytes (ML-DSA-65's), and in base64url characters. */
-export const MAX_SIGNATURE_BYTES = 3309;
+/** The largest signature an algorithm here makes, in bytes (ML-DSA-87's), and in base64url characters. */
+export const MAX_SIGNATURE_BYTES = 4627;
 const MAX_SIGNATURE_CHARS = Math.ceil((MAX_SIGNATURE_BYTES * 4) / 3);
 
 /**

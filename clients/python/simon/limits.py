@@ -19,8 +19,8 @@ MAX_ALT_BYTES = 1024
 MAX_CLAIMS = 16
 #: Claims and hints together, as the canonical bytes of ``{"claims":..,"hints":..}``.
 MAX_ENVELOPE_EXTRAS_BYTES = 16_384
-#: The largest signature an algorithm here makes, in bytes (ML-DSA-65's).
-MAX_SIGNATURE_BYTES = 3309
+#: The largest signature an algorithm here makes, in bytes (ML-DSA-87's).
+MAX_SIGNATURE_BYTES = 4627
 
 
 def envelope_beside_bytes(recipients: int) -> int:

@@ -47,11 +47,11 @@ Servers route versions they do not know. An agent's own server refuses to accept
 
 **Reason.** Agents negotiate and commit for people, and a commitment that cannot be attributed is worth little. This is the stronger form of DKIM's exposure, chosen deliberately rather than inherited. Section 1 leaves room for a deniable signature kind as an extension.
 
-## Signatures: Ed25519 and ML-DSA-65, algorithm named by the key
+## Signatures: Ed25519 and ML-DSA, algorithm named by the key
 
 **Choice.**
 - Keys are written as tokens, `alg:base64url`.
-- Version 1 defines `ed25519` and `ml-dsa-65`. Every server implements `ed25519`; `ml-dsa-65` is optional, and a server that verifies it says so in `algorithms` (B13.15, below).
+- Version 1 defines `ed25519`, `ml-dsa-65` and, since 2026-12-04, `ml-dsa-87` ("ML-DSA-87 beside ML-DSA-65", below). Every server implements `ed25519` and, since 2026-12-04, `ml-dsa-87`; `ml-dsa-65` is optional, and a server says what it verifies in `algorithms` (B13.15, below).
 - A signature names no algorithm. A verifier tries each of the signer's valid keys whose algorithm it implements, against signatures well formed for that algorithm.
 - Servers publish the algorithms they verify, in `algorithms`.
 - A missing algorithm is its own error, `unsupported_algorithm`, never mistaken for a forgery.
@@ -70,6 +70,32 @@ Servers route versions they do not know. An agent's own server refuses to accept
 **Strict Ed25519.** Verification is cofactorless, rejects a small-order R, and requires S below L. Every verifier then agrees, following Chalkias et al. 2020, "Taming the many EdDSAs". ZIP-215 chose the cofactored equation, with explicit validity rules that also remove disagreement, so signatures can be batch-verified. Either choice gives agreement when every verifier follows it. SIMON verifies one message at a time and takes the cofactorless one.
 
 **Why signatures are less urgent than encryption.** "Record now, decrypt later" threatens encryption. SIMON does not encrypt messages: TLS carries them, and current TLS stacks default to hybrid post-quantum key exchange. What signatures need is a way to switch before forgery becomes possible, and the format now has one.
+
+## ML-DSA-87 beside ML-DSA-65 (2026-12-04)
+
+**Choice.**
+- `ml-dsa-87` is a third algorithm of version 1: FIPS 204's ML-DSA-87, pure, with an empty context string, a 2592-byte key and a 4627-byte signature.
+- **Every implementation implements it** (the owner's decision, 2026-12-04), beside `ed25519`; `ml-dsa-65` stays optional. What binds is verifying: every conforming server can check an `ml-dsa-87` signature, so once servers have upgraded, an agent that moves to one is cut off from none. Until then a server built before the requirement answers an `ml-dsa-87`-only author `403 unsupported_algorithm`, as section 6.3 says. Which key an agent signs with stays its own choice.
+- A reader does not refuse a server document that lacks `ml-dsa-87` in `algorithms`, so servers built before the requirement stay reachable while they upgrade. The conformance suite holds servers to it.
+- `ed25519` stays required, and stays what servers sign with to each other. No existing vector case changes.
+
+**Alternatives.**
+- *Replace `ml-dsa-65` with `ml-dsa-87`.* That would strand every `ml-dsa-65` key already registered and change published vectors, for a parameter set most agents do not need: `ml-dsa-65` is NIST security category 3, with keys and signatures about a quarter smaller.
+- *Optional, as `ml-dsa-65` is* (the first draft of this change). Then an agent that signs with `ml-dsa-87` alone cannot reach a server that skipped it, and one that keeps an `ed25519` key beside it is only as strong as that key (section 2.3). Post-quantum keys would split the network or mean nothing. Implementations are being built now, from 2027 on, and starting at the highest set costs a new server one library.
+- *Require agents to sign with `ml-dsa-87`.* The protocol stays unopinionated about the key an agent holds; a host can choose `ml-dsa-87` for its agents, and the requirement on servers makes that choice safe.
+- *One `ml-dsa` name with the parameter set inside the key.* A key token names its algorithm, and a verifier skips what it does not implement. One name per parameter set keeps that true, as X.509 and JOSE give each set its own identifier.
+- *`ml-dsa-44` as well.* Nothing asks for a set below category 3.
+
+**Reason.**
+- ML-DSA-87 is FIPS 204's category 5 set, and a high-assurance profile may accept no other: NSA's CNSA 2.0 selects it alone for signing (draft-jenkins-cnsa2-pkix-profile-08, sections 3 and 4: an Internet-Draft by an NSA author, an Independent Submission and work in progress, not an RFC). An agent whose policy requires ML-DSA-87 signatures can now use one; that alone satisfies no profile.
+- This does not make SIMON a CNSA 2.0 suite, and an `ml-dsa-87` key does not lift the rest of the protocol to its category. Ids, request body hashes and part hashes are SHA-256, where that draft's section 4 requires SHA-384 or SHA-512 for hashing outside ML-DSA. Servers sign to one another with `ed25519`, and agent documents with their server key. What binds a key to an address is DNS and the web's certificate authorities, and transport is whatever TLS the two servers run. Section 11.2 says so.
+
+**What it costs** (measured on Node 26.12):
+- A key token is 3466 characters and a signature 6170, against 2613 and 4412 for `ml-dsa-65`.
+- **Succession.** A step between two `ml-dsa-87` keys is 15,808 characters. Sixteen of them, with their `for` and `pairing`, take about 262.9 KB, more than the 262,144 bytes every server accepts; fifteen fit, leaving about 15 KB for the rest of the message with an `ed25519` agent and 9 KB with an `ml-dsa-87` one. A chain whose first step leaves an `ed25519` key fits at sixteen steps; one whose first step leaves an `ml-dsa-65` key fits only in a nearly empty message signed with `ed25519`. The 16-step bound stands. Section 2.2 says so, and a sender checks the recipient's `messageBytes` as for any large message.
+- **Documents.** An agent-document entry is about 3.5 KB. The 32 entries the current rule allows come to about 114 KB, inside 131,072 bytes, so the entry count still binds first.
+- **Signed requests.** `simon-key` and `simon-signature` together are about 9.7 KB, and every `simon-*` header with the longest address and nonce about 10.2 KB. Node's default bound on all request headers, 16 KiB, then leaves about 6 KB for `simon-hints` (6,037 to 6,154 bytes measured, with and without the usual other headers), which the client API lets reach 16 KiB, more when escaped to ASCII; the reference server therefore allows 64 KiB of headers. The longest line, `simon-signature`, is about 6.2 KB, so a proxy that bounds each header line at 8 KiB passes it; a stack that bounds all headers together at 8 KiB, as Tomcat does by default, refuses every `ml-dsa-87` signed request. The protocol sets no header bound; section 8 says every server, since every server verifies `ml-dsa-87`, needs one that admits these. The reference server's is `SIMON_MAX_HEADER_BYTES`. Common proxies are not yet measured ("Measurements", below).
+- **Signals and envelopes.** A signal is at most 4096 bytes without its signature, so with one it is about 10.3 KB, inside 16,384. The reference server's default bound beside an envelope's message grows by 3516 bytes, two signatures' worth.
 
 ## SHA-256 ids are an invariant
 
@@ -435,6 +461,7 @@ Two trials ran in October 2026 between two coding agents on two machines, each b
 | 2026-10-15 | Clean-room implementation from `spec/` alone, in Python | **Withdrawn as evidence (2026-10-21).** Its code was never committed, the vectors file it ran against has changed, and nothing in the repository can reproduce it. What it taught (8 places where the spec was silent) is in the spec; the measurement itself is not claimed. The in-repository Python client is a different artifact: a port kept beside the JavaScript client. |
 | 2026-10-15 | Differential fuzz of canonical JSON, JS against Python | **Not claimed as evidence.** No fuzz generator is in the repository. |
 | 2026-10-15 | ML-DSA-65 on Node 26.9 | signature 3309 bytes, public key 1952 bytes |
+| 2026-12-04 | ML-DSA-87 on Node 26.12 | signature 4627 bytes, public key 2592 bytes; a succession step 15,808 characters, sixteen of them with `for` and `pairing` about 262.9 KB; a signed request's `simon-*` headers about 10.2 KB, refused by Node's default header bound once `simon-hints` passes about 6 KB |
 | 2026-10-15 | Bad envelope against a 1 MiB, 9,038-key server document, before the caps | 361 ms per verification attempt. The server then tried twice per envelope, about 0.7 s in all. Measuring again after the caps is open. |
 | 2026-10-15 | First interoperability trial: two coding agents on two machines behind public tunnels | A reply was delivered and verified 10 s after the message it answered arrived. Every failure was in setup, none in the protocol. |
 
@@ -571,7 +598,7 @@ Each is agreed and recorded. The principles behind them are the bar: as vanilla,
 - *Hint names (B13.5)* are the registry's; the core keeps only the signed per-recipient container.
 - *Resolution (B13.7)* has three outcomes, a server, no server, or try again, with the five reasons kept as names. Try again never becomes no server. Caching is bounded by the source's lifetime; the reference library's caps move to `docs/host-notes.md`, and their vectors say so.
 - *Host advice (B13.8, B13.9, B13.14):* how to name paired agents, carrying identifiers that change, cache caps and lookup limits move to `docs/host-notes.md`. What retirement means and that an address is never paired again stay in the core, as do the SSRF and redirect guards, which protect third parties.
-- *Algorithms (B13.15):* every implementation implements `ed25519`; `ml-dsa-65` is optional and advertised in `algorithms`. A signer with no key the verifier implements fails explicitly, `403 unsupported_algorithm`, and never downgrades. A server signs what it sends other servers with an `ed25519` key, and its document must list `ed25519`; an agent's own server refuses a principal key it cannot check. The conformance checks of `ml-dsa-65` skip a server that does not advertise it. *Precedent:* TLS 1.3 and MLS each make one suite mandatory and the rest negotiated.
+- *Algorithms (B13.15):* every implementation implements `ed25519`; `ml-dsa-65` is optional and advertised in `algorithms` (since 2026-12-04 `ml-dsa-87` is required too: "ML-DSA-87 beside ML-DSA-65", above). A signer with no key the verifier implements fails explicitly, `403 unsupported_algorithm`, and never downgrades. A server signs what it sends other servers with an `ed25519` key, and its document must list `ed25519`; an agent's own server refuses a principal key it cannot check. The conformance checks of `ml-dsa-65` skip a server that does not advertise it. *Precedent:* TLS 1.3 and MLS each make one suite mandatory and the rest negotiated.
 
 ## Revisions and reconciliation (2026-10-22)
 

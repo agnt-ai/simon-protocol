@@ -2,6 +2,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALGORITHM_NAMES,
+  isAlgorithmName,
+  fromB64url,
+  MAX_SIGNATURE_BYTES,
   canonicalize,
   checkEnvelopeBeside,
   checkEnvelopeShape,
@@ -80,7 +84,19 @@ import {
   type Message,
   type ResolverIO,
 } from '../src/index.ts';
-import { ada, bob, carol, erin, exampleCom, frank, keyEntry, PAIRED_UNTIL, signedQuestion } from './fixtures.ts';
+import {
+  ada,
+  bob,
+  carol,
+  dora,
+  erin,
+  exampleCom,
+  frank,
+  hana,
+  keyEntry,
+  PAIRED_UNTIL,
+  signedQuestion,
+} from './fixtures.ts';
 
 const actsFor: ActsForClaim = {
   type: 'acts-for',
@@ -124,6 +140,7 @@ describe('keys', () => {
   it('a key token is the algorithm, a colon, and the raw key in canonical base64url', () => {
     assert.match(ada.key, /^ed25519:[A-Za-z0-9_-]{43}$/);
     assert.equal(parseKeyToken(carol.key)?.raw.length, 1952);
+    assert.equal(parseKeyToken(dora.key)?.raw.length, 2592);
     for (const bad of ['ed25519', 'ed25519:', 'Ed25519:AAAA', 'ed_25519:AAAA', 'ed25519:AAAA=', 'ed25519:AB']) {
       assert.equal(parseKeyToken(bad), null, bad);
     }
@@ -143,8 +160,8 @@ describe('keys', () => {
     }
   });
 
-  it('every random key either algorithm makes is a key, and signs and verifies', () => {
-    for (const alg of ['ed25519', 'ml-dsa-65'] as const) {
+  it('every random key each algorithm makes is a key, and signs and verifies', () => {
+    for (const alg of ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const) {
       const k = generateKey(alg);
       assert.equal(isPublicKey(k.key), true, alg);
       assert.equal(verify(k.key, 'data', sign(k.privateKeyPem, 'data')), true, alg);
@@ -153,10 +170,19 @@ describe('keys', () => {
     }
   });
 
+  it('the largest signature bound is the longest signature any algorithm here makes', () => {
+    const longest = Math.max(
+      ...ALGORITHM_NAMES.filter(isAlgorithmName).map(alg => fromB64url(sign(generateKey(alg).privateKey, 'x'))!.length),
+    );
+    assert.equal(MAX_SIGNATURE_BYTES, longest);
+  });
+
   it('a signature is tried only with keys whose algorithm calls it well formed', () => {
     const edSig = sign(ada.privateKey, 'data');
     assert.equal(verify(carol.key, 'data', edSig), false);
     assert.equal(verify(ada.key, 'data', sign(carol.privateKey, 'data')), false);
+    assert.equal(verify(dora.key, 'data', sign(carol.privateKey, 'data')), false, 'ML-DSA-65 under an ML-DSA-87 key');
+    assert.equal(verify(carol.key, 'data', sign(dora.privateKey, 'data')), false, 'ML-DSA-87 under an ML-DSA-65 key');
     assert.equal(verify('x-later:AAAA', 'data', edSig), false, 'an algorithm not implemented here');
     assert.equal(verify('constructor:AAAA', 'data', edSig), false, 'no prototype member is an algorithm');
     assert.equal(verify(ada.key, 'data', `${edSig}=`), false);
@@ -590,7 +616,7 @@ describe('paired and solo agents', () => {
     assert.equal(principalKey('mailto:alice@example.org'), null);
   });
 
-  it('a key principal pairs by signing SIMON-PAIR, the agent, itself and until, with either algorithm', () => {
+  it('a key principal pairs by signing SIMON-PAIR, the agent, itself and until, with each algorithm', () => {
     const until = parsePairing(pairing)!.until;
     assert.equal(
       pairingBytes('bob@example.net', erinPrincipal, until),
@@ -601,8 +627,10 @@ describe('paired and solo agents', () => {
     assert.equal(verifyPairing('ada@example.com', erinPrincipal, pairing, sent), false, 'another agent');
     assert.equal(verifyPairing('bob@example.net', `simon-key:${frank.key}`, pairing, sent), false, 'another principal');
     assert.equal(verifyPairing('bob@example.net', 'mailto:erin@example.org', pairing, sent), false, 'not a key');
-    const pq = `simon-key:${frank.key}`;
-    assert.equal(verifyPairing('bob@example.net', pq, signPairing(frank.privateKey, 'bob@example.net', pq)), true);
+    for (const k of [frank, hana]) {
+      const pq = `simon-key:${k.key}`;
+      assert.equal(verifyPairing('bob@example.net', pq, signPairing(k.privateKey, 'bob@example.net', pq)), true, k.alg);
+    }
   });
 
   it('a pairing lasts a year by default, counts only before its until, and never for more than 366 days', () => {
@@ -687,15 +715,23 @@ describe('documents', () => {
     assert.deepEqual(read({ ...ada1, kind: 'paired' }), { address: ada1.address, keys: ada1.keys });
   });
 
-  it('a server document lists the algorithms it verifies, ed25519 among them', () => {
+  it('a server document lists the algorithms it verifies; a reader requires ed25519 alone', () => {
     const doc = serverDocument('https://simon.example.com', serverKeys);
-    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65']);
+    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65', 'ml-dsa-87']);
     const read = (algorithms: unknown) =>
       readServerDocument(body(JSON.stringify({ ...doc, algorithms })), 'https://simon.example.com', NOW)?.algorithms ??
       null;
     assert.deepEqual(read(['ml-dsa-65', 'x-later', 'ed25519']), ['ml-dsa-65', 'x-later', 'ed25519']);
-    assert.deepEqual(read(['ed25519']), ['ed25519'], 'ml-dsa-65 is optional');
-    for (const bad of [undefined, [], ['ml-dsa-65'], 'ed25519,ml-dsa-65', ['ed25519', 'ml-dsa-65', 'X']]) {
+    assert.deepEqual(read(['ed25519']), ['ed25519'], 'a server built before ml-dsa-87 was required stays readable');
+    assert.deepEqual(read(['ed25519', 'ml-dsa-87']), ['ed25519', 'ml-dsa-87'], 'ml-dsa-65 is optional');
+    for (const bad of [
+      undefined,
+      [],
+      ['ml-dsa-65'],
+      ['ml-dsa-87'],
+      'ed25519,ml-dsa-65',
+      ['ed25519', 'ml-dsa-65', 'X'],
+    ]) {
       assert.equal(read(bad), null, String(bad));
     }
   });
@@ -1102,17 +1138,20 @@ describe('signed requests', () => {
       ),
       'accepted',
     );
-    const pq = readSignedHeaders(signRequest(carol.privateKey, { method: 'GET', url, now }), new Date(now));
-    assert.equal(
-      await codeOf(() =>
-        checkSignedRequest({ ...r, actor: '' }, pq, {
-          now: new Date(now),
-          entry: keyEntry(carol.key),
-          nonceSeen: () => false,
-        }),
-      ),
-      'accepted',
-    );
+    for (const k of [carol, dora]) {
+      const pq = readSignedHeaders(signRequest(k.privateKey, { method: 'GET', url, now }), new Date(now));
+      assert.equal(
+        await codeOf(() =>
+          checkSignedRequest({ ...r, actor: '' }, pq, {
+            now: new Date(now),
+            entry: keyEntry(k.key),
+            nonceSeen: () => false,
+          }),
+        ),
+        'accepted',
+        k.alg,
+      );
+    }
   });
 });
 

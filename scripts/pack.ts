@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** The oldest Node the packages run on: node:crypto has ML-DSA-65 keys from 24.6.0. */
+/** The oldest Node the packages run on: node:crypto has ML-DSA keys from 24.6.0. */
 const NODE = '>=24.6.0';
 const ROOT = path.resolve(import.meta.dirname, '..');
 /** In dependency order: each is packed after the packages it depends on. */

@@ -104,6 +104,26 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         assert.equal(await store.createAgent(agent('ada@a.test', 'k3')), 'address_taken');
       });
 
+      it('holds keys as long as ML-DSA-87 tokens, and ids as long as a nonce mark naming one', async () => {
+        // An ML-DSA-87 key token is 3466 characters: longer than DocumentDB lets one index key be.
+        const long = (c: string) => `ml-dsa-87:${c.repeat(3456)}`;
+        assert.equal(await store.createAgent(agent('pq@a.test', long('A'))), 'created');
+        assert.equal((await store.agentByKey(long('A')))?.address, 'pq@a.test');
+        assert.equal(await store.agentByKey(long('C')), null);
+        assert.equal(await store.createAgent(agent('pq2@a.test', long('A'))), 'key_in_use');
+        assert.equal(await store.addKey('pq@a.test', { key: long('B'), added: at(), revoked: null }, 9), 'added');
+        assert.equal((await store.agentByKey(long('B')))?.address, 'pq@a.test');
+        assert.deepEqual(
+          (await store.agentByAddress('pq@a.test'))?.keys.map(k => k.key),
+          [long('A'), long('B')],
+        );
+        assert.equal(await store.revokeKey('pq@a.test', long('A'), at(1)), 'revoked');
+        const nonce = `${long('A')}\nn0nce`;
+        assert.equal(await store.mark('nonce', nonce, at(600_000), at()), true);
+        assert.equal(await store.marked('nonce', nonce, at(1)), true);
+        assert.equal(await store.marked('nonce', `${long('B')}\nn0nce`, at(1)), false);
+      });
+
       it("moves a paired agent's principal to its successor only from the principal it holds, never once retired", async () => {
         await store.createAgent({ ...agent('ada@a.test', 'k1'), kind: 'paired', principal: 'simon-key:p1' });
         assert.equal(await store.succeedPrincipal('ada@a.test', 'simon-key:p0', 'simon-key:p2'), false, 'stale');
@@ -199,6 +219,8 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
         await store.createAgent(agent('bob@a.test', 'kb'));
         assert.equal(await store.replaceKeys('ada@a.test', { key: 'kb', added: at(5), revoked: null }), 'key_in_use');
         assert.equal(await store.replaceKeys('ada@a.test', { key: 'k2', added: at(5), revoked: null }), 'replaced');
+        assert.equal((await store.agentByKey('k2'))?.address, 'ada@a.test', 'the new key finds its agent');
+        assert.equal(await store.createAgent(agent('cy@a.test', 'k2')), 'key_in_use', 'and is held by it alone');
         const keys = (await store.agentByAddress('ada@a.test'))!.keys;
         assert.deepEqual(
           keys.map(k => [k.key, k.revoked]),
@@ -401,6 +423,7 @@ export function storeContract(name: string, make: () => Store | Promise<Store>) 
           await store.completeRecovery('ada@a.test', { key: 'k2', added: at(6), revoked: null }, pending),
           'replaced',
         );
+        assert.equal((await store.agentByKey('k2'))?.address, 'ada@a.test', 'the recovered key finds its agent');
         assert.equal(await epoch('ada@a.test'), 2, 'completed');
         await store.beginRecovery('ada@a.test', proof('k3'), at(HOUR), at(7));
         await store.sweep(at(2 * HOUR), at(2 * HOUR));

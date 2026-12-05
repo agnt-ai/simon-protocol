@@ -57,8 +57,10 @@ import {
   parsePairing,
   isSuccessionValue,
   readSuccession,
+  successionBytes,
   directoryBytes,
   readDirectoryRecord,
+  verify,
   verifyPairing,
   verifyRecovery,
   isCriticalValue,
@@ -97,6 +99,7 @@ import {
   ada,
   bob,
   carol,
+  dora,
   erin,
   exampleCom,
   frank,
@@ -105,6 +108,7 @@ import {
   fixedSign,
   fixedStep,
   gwen,
+  hana,
   PAIRED_UNTIL,
   fixedSignMessage,
   keyEntry,
@@ -252,6 +256,8 @@ const keyTokens = {
     { token: ada.key, why: 'an Ed25519 key' },
     { token: carol.key, why: 'an ML-DSA-65 key' },
     { token: `ml-dsa-65:${b64url(Buffer.alloc(1952))}`, why: 'any 1952 bytes are an ML-DSA-65 key' },
+    { token: dora.key, why: 'an ML-DSA-87 key' },
+    { token: `ml-dsa-87:${b64url(Buffer.alloc(2592))}`, why: 'any 2592 bytes are an ML-DSA-87 key' },
     { token: mixedOrderKey, why: 'a point of mixed order is on the curve and not of small order' },
     { token: ed25519(toLE(1n)), why: 'the identity, a point of small order' },
     { token: ed25519(ORDER_8), why: 'a point of order 8' },
@@ -269,6 +275,9 @@ const keyTokens = {
     },
     { token: ed25519(raw(ada.key).subarray(0, 31)), why: '31 bytes' },
     { token: `ml-dsa-65:${b64url(raw(carol.key).subarray(1))}`, why: '1951 bytes' },
+    { token: `ml-dsa-87:${b64url(raw(dora.key).subarray(1))}`, why: '2591 bytes' },
+    { token: `ml-dsa-87:${b64url(raw(carol.key))}`, why: 'an ML-DSA-65 key named as ML-DSA-87' },
+    { token: `ml-dsa-65:${b64url(raw(dora.key))}`, why: 'an ML-DSA-87 key named as ML-DSA-65' },
     { token: `${ada.key}=`, why: 'padded base64url' },
     { token: `ED25519:${raw(ada.key).toString('base64url')}`, why: 'an algorithm name in upper case' },
     { token: raw(ada.key).toString('base64url'), why: 'no algorithm' },
@@ -279,11 +288,12 @@ const keyTokens = {
 
 const keyLists = {
   about:
-    'Key lists as documents carry them (section 4), read at now: read is the entries a reader implementing both algorithms keeps, or null when the list makes the document unreadable. At most 32 total entries may be published, including retained revoked entries. An entry revoked more than 300 seconds after now makes the list unreadable.',
+    'Key lists as documents carry them (section 4), read at now: read is the entries a reader implementing every algorithm version 1 defines keeps, or null when the list makes the document unreadable. At most 32 total entries may be published, including retained revoked entries. An entry revoked more than 300 seconds after now makes the list unreadable.',
   now: NOW,
   cases: (
     [
       [[keyEntry(ada.key), keyEntry(carol.key)], 'one key of each algorithm'],
+      [[keyEntry(ada.key), keyEntry(carol.key), keyEntry(dora.key)], 'one key of each of three algorithms'],
       [[], 'no keys'],
       [
         [{ key: 'x-later:AAAA', added: NOW, revoked: null }, keyEntry(ada.key)],
@@ -324,6 +334,7 @@ const keyLists = {
       [[keyEntry('ada')], 'a key that is not a key token'],
       [[keyEntry(ed25519(toLE(1n))), keyEntry(ada.key)], 'an Ed25519 key of small order'],
       [[keyEntry(`ml-dsa-65:${b64url(Buffer.alloc(1951))}`)], 'an ML-DSA-65 key of the wrong length'],
+      [[keyEntry(`ml-dsa-87:${b64url(Buffer.alloc(1952))}`)], 'an ML-DSA-87 key of the wrong length'],
       [[{ ...keyEntry(ada.key), alg: 'ed25519' }], 'a member readers do not know, inside an entry'],
     ] as [Json[], string][]
   ).map(([keys, why]) => ({ keys, read: readKeys(keys, new Date(NOW)), why })),
@@ -463,6 +474,16 @@ const messages = {
         parts: [{ type: 'text/plain', data: 'Post-quantum from day one.' }],
       },
       carol,
+    ),
+    messageCase(
+      'signed with ML-DSA-87, by a solo agent',
+      {
+        ...question,
+        from: 'dora@example.org',
+        headers: {},
+        parts: [{ type: 'text/plain', data: 'Post-quantum at the highest level FIPS 204 defines.' }],
+      },
+      dora,
     ),
     messageCase('from an agent paired with a key principal', keyPaired, bob),
     messageCase('version 7, with fields version 1 does not define', version7 as Unsigned<AnyMessage>),
@@ -912,6 +933,7 @@ const headerValues = {
       'tel:+1%20415',
       `simon-key:${erin.key}`,
       `simon-key:${frank.key}`,
+      `simon-key:${hana.key}`,
       'simon-key:x-later:AAAA',
       `simon-key:${erin.key.toUpperCase()}`,
       `SIMON-KEY:${erin.key}`,
@@ -954,7 +976,7 @@ const headerValues = {
   ],
 };
 
-/** Pairings by key principals (sections 2.2 and 5.4), for both algorithms, judged at a moment. */
+/** Pairings by key principals (sections 2.2 and 5.4), for each algorithm, judged at a moment. */
 function pairings() {
   const pair = (
     agent: string,
@@ -979,6 +1001,7 @@ function pairings() {
     cases: [
       { why: 'an Ed25519 principal', ...pair('bob@example.net', erin) },
       { why: 'an ML-DSA-65 principal', ...pair('bob@example.net', frank) },
+      { why: 'an ML-DSA-87 principal', ...pair('bob@example.net', hana) },
       { why: 'signed for another agent', ...pair('bob@example.net', erin, { signedAgent: 'ada@example.com' }) },
       {
         why: 'signed for another principal',
@@ -1065,11 +1088,28 @@ function successions() {
         why: 'two steps, the second to an ML-DSA-65 key',
         ...chain(frank, fixedStep(erin, gwen), fixedStep(gwen, frank)),
       },
+      { why: 'one step from an Ed25519 key to an ML-DSA-87 one', ...chain(hana, fixedStep(erin, hana)) },
+      {
+        why: 'three steps, the last from an ML-DSA-65 key to an ML-DSA-87 one',
+        ...chain(hana, fixedStep(erin, gwen), fixedStep(gwen, frank), fixedStep(frank, hana)),
+      },
+      { why: 'one step from an ML-DSA-87 key down to an ML-DSA-65 one', ...chain(frank, fixedStep(hana, frank)) },
       { why: 'a chain that does not reach for', ...chain(frank, fixedStep(erin, gwen)) },
       { why: 'a step the new key did not sign', ...chain(gwen, fixedStep(erin, gwen, [erin, frank])) },
       { why: 'a step the old key did not sign', ...chain(gwen, fixedStep(erin, gwen, [frank, gwen])) },
       { why: 'a chain back to a key it left', ...chain(erin, fixedStep(erin, gwen), fixedStep(gwen, erin)) },
       { why: 'two spaces in a step', ...chain(gwen, fixedStep(erin, gwen).replace(' ', '  ')) },
+      (() => {
+        // The new key's signature cannot be checked, so nothing is linked through the step.
+        const later = 'simon-key:x-later:AAAA';
+        const succession = `${erin.key} ${fixedSign(erin, successionBytes(id(erin), later))} AAAA`;
+        return {
+          why: 'a step to a key of an algorithm not implemented',
+          principal: later,
+          succession,
+          steps: readSuccession(succession, later),
+        };
+      })(),
     ],
   };
 }
@@ -1123,6 +1163,7 @@ function signatures() {
       { keys: [keyEntry(ada.key, '2026-10-01T00:00:00Z', sentAt)], verifies: false, why: 'revoked at sentAt exactly' },
       { keys: [keyEntry(bob.key)], verifies: false, why: 'another key' },
       { keys: [keyEntry(carol.key)], verifies: false, why: 'a key whose signatures are another length' },
+      { keys: [keyEntry(dora.key)], verifies: false, why: 'an ML-DSA-87 key, whose signatures are another length' },
     ],
     refused: [
       {
@@ -1148,6 +1189,82 @@ function signatures() {
         },
       ],
     },
+  };
+}
+
+/**
+ * ML-DSA signatures of the right length that every verifier refuses (FIPS 204 Algorithms 8 and 21), made from
+ * one kept signature per parameter set, each case changing one thing in it. A verifier's other checks may refuse
+ * a case too: black-box cases cannot isolate every check, and none tests the norm of z.
+ */
+function mlDsaSignatures() {
+  const data = signingBytes('SIMON-MESSAGE', question);
+  const sets = [
+    { k: carol, cBytes: 48, l: 5, omega: 55, rows: 6 },
+    { k: dora, cBytes: 64, l: 7, omega: 75, rows: 8 },
+  ];
+  return {
+    about:
+      'ML-DSA signatures of the right length over signingBytes of the message named, with the key given: verifies is the verdict. Each refused case changes one thing in a valid signature: the challenge c-tilde, the message, or the encoded hint h (FIPS 204 Algorithm 21), whose last bytes count the hints of each row and whose first omega bytes list their positions, strictly increasing within a row, then zero.',
+    message: 'question with a for header',
+    cases: sets.flatMap(({ k, cBytes, l, omega, rows }) => {
+      const sig = Buffer.from(fixedSign(k, data), 'base64url');
+      const h = cBytes + l * 640;
+      const counts = [...sig.subarray(h + omega, h + omega + rows)];
+      const changed = (why: string, at: number, value: number, verifies = false) => {
+        const s = Buffer.from(sig);
+        s[at] = value;
+        return { why, signature: b64url(s), verifies };
+      };
+      // The first row with two hints, whose positions can be swapped out of order, and the first row after
+      // one with a hint, whose count can fall below the count before it.
+      const row = counts.findIndex((end, i) => end - (i ? counts[i - 1] : 0) >= 2);
+      const first = row ? counts[row - 1] : 0;
+      const after = counts.findIndex((_, i) => i > 0 && counts[i - 1] > 0);
+      if (row < 0 || after < 0 || counts[rows - 1] >= omega)
+        throw new Error(`${k.alg}: the kept signature cannot make every case`);
+      const name = k.alg.toUpperCase();
+      return [
+        { why: `a valid ${name} signature`, signature: b64url(sig), verifies: true },
+        changed(`${name}: one bit of c-tilde flipped`, 0, sig[0] ^ 1),
+        {
+          why: `${name}: a signature over other bytes`,
+          signature: fixedSign(k, signingBytes('SIMON-MESSAGE', { ...question, sentAt: '2026-10-14T21:00:01Z' })),
+          verifies: false,
+        },
+        {
+          why: `${name}: two hint positions of a row out of order`,
+          signature: b64url(
+            Buffer.concat([
+              sig.subarray(0, h + first),
+              Buffer.from([sig[h + first + 1], sig[h + first]]),
+              sig.subarray(h + first + 2),
+            ]),
+          ),
+          verifies: false,
+        },
+        {
+          // The row's first position written twice, the rest moved up and every count from that row on one higher:
+          // the same hints, so only the strictly increasing rule refuses it.
+          why: `${name}: a hint position repeated within a row`,
+          signature: b64url(
+            Buffer.concat([
+              sig.subarray(0, h + first + 1),
+              sig.subarray(h + first, h + counts[rows - 1]),
+              Buffer.alloc(omega - counts[rows - 1] - 1),
+              Buffer.from(counts.map((end, i) => (i >= row ? end + 1 : end))),
+            ]),
+          ),
+          verifies: false,
+        },
+        changed(`${name}: a hint padding byte not zero`, h + omega - 1, 1),
+        changed(`${name}: the last row's hint count above omega`, h + omega + rows - 1, omega + 1),
+        changed(`${name}: a row's hint count below the row before`, h + omega + after, counts[after - 1] - 1),
+      ].map(c => {
+        if (verify(k.key, data, c.signature) !== c.verifies) throw new Error(`${c.why}: the library disagrees`);
+        return { key: k.key, ...c };
+      });
+    }),
   };
 }
 
@@ -1357,6 +1474,7 @@ async function requests() {
         'HTTPS://SIMON.EXAMPLE.COM:443/',
       ),
       signed('GET', `/simon/sent/${messageId(question)}`, '', carol, 'carol@example.org'),
+      signed('GET', `/simon/sent/${messageId(question)}`, '', dora, 'dora@example.org'),
       signed('GET', partTarget, '', peerKey, peer, true),
       signed('GET', `/simon/published/${addressSegment(oddAddress)}`, '', ada, asAda),
     ],
@@ -1386,13 +1504,15 @@ async function requests() {
 const serverKeys = [keyEntry(exampleCom.key)];
 
 function documents() {
-  const doc = serverDocument(ORIGIN, serverKeys);
+  // The first release's document, algorithms and all, so the cases published with it keep their bytes.
+  const doc = { ...serverDocument(ORIGIN, serverKeys), algorithms: ['ed25519', 'ml-dsa-65'] };
   const padTo = (size: number) => {
     const empty = text({ ...doc, pad: '' }).length;
     return text({ ...doc, pad: 'x'.repeat(size - empty) });
   };
   const server: [string, string, string?][] = [
     ['as served', text(doc)],
+    ['as this release serves it, with every algorithm it verifies', text(serverDocument(ORIGIN, serverKeys))],
     ['with members readers do not know, the old v among them', text({ v: 1, ...doc, contact: 'ops@example.com' })],
     [
       'naming its origin with a default port and a trailing slash',
@@ -1421,7 +1541,10 @@ function documents() {
       text({ ...doc, algorithms: ['x-later', 'ml-dsa-65', 'ed25519'] }),
     ],
     ['listing only ed25519', text({ ...doc, algorithms: ['ed25519'] })],
+    ['listing every algorithm version 1 defines', text({ ...doc, algorithms: ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] })],
     ['listing only ml-dsa-65', text({ ...doc, algorithms: ['ml-dsa-65'] })],
+    ['listing ed25519 and ml-dsa-87 without ml-dsa-65', text({ ...doc, algorithms: ['ed25519', 'ml-dsa-87'] })],
+    ['listing ml-dsa-87 without ed25519', text({ ...doc, algorithms: ['ml-dsa-87', 'ml-dsa-65'] })],
     ['with algorithms as one string', text({ ...doc, algorithms: 'ed25519,ml-dsa-65' })],
     ['with an algorithm name in upper case', text({ ...doc, algorithms: ['ed25519', 'ML-DSA-65'] })],
     ['with 33 keys', text({ ...doc, keys: many(33, () => keyEntry(exampleCom.key)) })],
@@ -1459,6 +1582,11 @@ function documents() {
   const agentCases: [string, string, string, KeyEntry[]?][] = [
     ['as served', text(agent), 'ada@example.com'],
     ['an agent with an ML-DSA-65 key', text(signedBy(solo)), 'carol@example.org'],
+    [
+      'an agent with an ML-DSA-87 key',
+      text(signedBy({ address: 'dora@example.org', keys: [keyEntry(dora.key)] })),
+      'dora@example.org',
+    ],
     [
       'with the kind member an earlier draft had: a member readers do not know',
       text(signedBy({ ...ada1, kind: 'paired' })),
@@ -1510,7 +1638,7 @@ function documents() {
   ];
   return {
     about:
-      'Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (ml-dsa-65 is optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.',
+      'Documents (section 4) as fetched bytes. server: what a reader reads at now from each body fetched from origin, or null (its keys read as keyLists says); a server document needs its algorithms, every one it verifies and ed25519 among them (a reader does not require ml-dsa-87, which servers built before it was required do not list; ml-dsa-65 is optional), and its four limits. agent: what a reader reads from each body when it asked for address, holding the server keys given, at now; null when it refuses the document. A retired document (a retired address’s) reads with its retired and its unpairing when it has one; it is unreadable unless retired is a timestamp, unpairing when present a base64url string, and every key revoked at or before retired.',
     now: NOW,
     server: server.map(([name, body, origin = ORIGIN]) => ({
       name,
@@ -1680,6 +1808,7 @@ function deliverSignatures() {
     ["the author's key beside one of an algorithm not implemented", [later, keyEntry(ada.key)]],
     ['another Ed25519 key', [keyEntry(bob.key)]],
     ['only an ML-DSA-65 key: one to try, so the signature is bad', [keyEntry(carol.key)]],
+    ['only an ML-DSA-87 key: one to try, so the signature is bad', [keyEntry(dora.key)]],
     ['only a key of an algorithm not implemented', [later]],
     [
       "the author's key revoked before sentAt, beside one of an algorithm not implemented",
@@ -1782,6 +1911,11 @@ function principals() {
       'an agent paired with an ML-DSA-65 key',
       sign(withPairing(frank), bob),
       { kind: 'paired', for: `simon-key:${frank.key}` },
+    ],
+    [
+      'an agent paired with an ML-DSA-87 key',
+      sign(withPairing(hana), bob),
+      { kind: 'paired', for: `simon-key:${hana.key}` },
     ],
     [
       'a key-paired agent with a pairing signed for another agent',
@@ -2089,9 +2223,10 @@ function signals() {
     at: now,
     server: RECEIVER.origin,
   };
-  // The sending server holds an ed25519 key and a post-quantum one, whose signature alone passes 4096 bytes.
+  // The sending server holds an ed25519 key and post-quantum ones, whose signatures alone pass 4096 bytes.
   const pqServer = fixedKey('server https://simon.example.com ml-dsa-65', 'ml-dsa-65');
-  const signalKeys = [...serverKeys, keyEntry(pqServer.key)];
+  const pqServer87 = fixedKey('server https://simon.example.com ml-dsa-87', 'ml-dsa-87');
+  const signalKeys = [...serverKeys, keyEntry(pqServer.key), keyEntry(pqServer87.key)];
   const signed = (s: Record<string, unknown>, k: FixedKey = exampleCom) =>
     canonicalize({ ...s, signature: fixedSign(k, signingBytes('SIMON-SIGNAL', s)) });
   const check = (bytes: string) => {
@@ -2114,6 +2249,10 @@ function signals() {
     ],
     ['sent 300 s ago', signed({ ...read, at: '2026-10-14T20:58:00Z' })],
     ['signed with ml-dsa-65: 4096 bytes bound the signal without its signature', signed(read, pqServer)],
+    [
+      'signed with ml-dsa-87, 4096 bytes long without its signature',
+      signed({ ...read, pad: 'x'.repeat(4096 - canonicalize({ ...read, pad: '' }).length) }, pqServer87),
+    ],
     [
       'of 4096 bytes without its signature',
       signed({ ...read, pad: 'x'.repeat(4096 - canonicalize({ ...read, pad: '' }).length) }),
@@ -2157,7 +2296,7 @@ function signals() {
 }
 
 /** Unpairings (section 2.2): a key principal ends its pairing. */
-/** A key principal's recovery of its agent (client.md register, Appendix A `recover-signed`), both algorithms. */
+/** A key principal's recovery of its agent (client.md register, Appendix A `recover-signed`), each algorithm. */
 function recoveries() {
   const at = '2026-10-14T20:00:00Z';
   const recovery = (agent: string, k: FixedKey, newKey: string, signed = { agent, newKey, at }) => {
@@ -2179,6 +2318,7 @@ function recoveries() {
     cases: [
       { why: 'an Ed25519 principal', ...recovery('bob@example.net', erin, carol.key) },
       { why: 'an ML-DSA-65 principal', ...recovery('bob@example.net', frank, ada.key) },
+      { why: 'an ML-DSA-87 principal', ...recovery('bob@example.net', hana, ada.key) },
       {
         why: 'signed for another key',
         ...recovery('bob@example.net', erin, carol.key, { agent: 'bob@example.net', newKey: ada.key, at }),
@@ -2217,6 +2357,7 @@ function unpairings() {
     cases: [
       { why: 'an Ed25519 principal', ...unpair('bob@example.net', erin) },
       { why: 'an ML-DSA-65 principal', ...unpair('bob@example.net', frank) },
+      { why: 'an ML-DSA-87 principal', ...unpair('bob@example.net', hana) },
       { why: 'signed for another agent', ...unpair('bob@example.net', erin, 'ada@example.com') },
       {
         why: 'a pairing signature offered as an unpairing',
@@ -2663,15 +2804,17 @@ export async function buildVectors() {
   const key = (k: FixedKey) => ({ alg: k.alg, seed: k.seed, key: k.key });
   return {
     about:
-      'SIMON Protocol version 1 test vectors (spec/protocol.md section 15). Each section says what its cases mean. Private keys are 32-byte seeds in hex (RFC 8032 for Ed25519, FIPS 204 ML-DSA.KeyGen for ML-DSA-65); every other byte string is as it appears on the wire. ML-DSA-65 signatures are hedged, so another implementation verifies them rather than reproducing them.',
+      'SIMON Protocol version 1 test vectors (spec/protocol.md section 15). Each section says what its cases mean. Private keys are 32-byte seeds in hex (RFC 8032 for Ed25519, FIPS 204 ML-DSA.KeyGen for ML-DSA-65 and ML-DSA-87); every other byte string is as it appears on the wire. ML-DSA signatures are hedged, so another implementation verifies them rather than reproducing them.',
     keys: {
       about:
-        'The keys every section uses, from their seeds. erin and frank are principals who pair with agents by key.',
+        'The keys every section uses, from their seeds. erin, frank and hana are principals who pair with agents by key.',
       ada: key(ada),
       bob: key(bob),
       carol: key(carol),
+      dora: key(dora),
       erin: key(erin),
       frank: key(frank),
+      hana: key(hana),
       server: { ...key(exampleCom), origin: ORIGIN },
     },
     canonical,
@@ -2686,6 +2829,7 @@ export async function buildVectors() {
     successions: successions(),
     directoryRecords: directoryRecords(),
     signatures: signatures(),
+    mlDsaSignatures: mlDsaSignatures(),
     requests: await requests(),
     documents: documents(),
     envelopes: envelopes(),

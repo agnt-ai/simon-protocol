@@ -23,6 +23,7 @@ import {
   signRequest,
   isAddress,
   timestamp,
+  type AlgorithmName,
   type AnyMessage,
   type UnsignedEnvelope,
   type Json,
@@ -188,7 +189,7 @@ export class TestServer {
   }
 
   /** An agent with a fresh key, not yet registered. */
-  newAgent(alg: 'ed25519' | 'ml-dsa-65' = 'ed25519') {
+  newAgent(alg: AlgorithmName = 'ed25519') {
     return new TestAgent(this, generateKey(alg).privateKey);
   }
 

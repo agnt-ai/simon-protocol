@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { VERSION } from '@agnt-sdk/simon-protocol';
+import { sha256Hex, VERSION } from '@agnt-sdk/simon-protocol';
 import type { StoredMessage } from '@agnt-sdk/simon-server';
 import { storeContract, retractionCapacityContract } from '@agnt-sdk/simon-server/contract';
 import type { Collection, Db, Document } from 'mongodb';
@@ -100,6 +100,166 @@ function held(db: Db, hold: Hold): Db {
     },
   });
 }
+
+describe('MongoStore keys within DocumentDB bounds', () => {
+  // DocumentDB bounds an index key at 2048 bytes; MongoDB, which these tests run on, does not, so the bound is
+  // checked on what the store writes.
+  const long = `ml-dsa-87:${'A'.repeat(3456)}`;
+  const agent = (address: string, key: string) => ({
+    address,
+    kind: 'solo' as const,
+    principal: null,
+    keys: [{ key, added: '2026-12-04T00:00:00Z', revoked: null }],
+    mailbox: false,
+    createdAt: '2026-12-04T00:00:00Z',
+    retiredAt: null,
+  });
+
+  it('indexes a key by its SHA-256 and a long mark id by its SHA-256', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    assert.equal(await store.createAgent(agent('pq@a.test', long)), 'created');
+    const doc = await db.collection('core.agents').findOne({ _id: 'pq@a.test' as never });
+    assert.deepEqual(doc?.keyIds, [sha256Hex(long)]);
+    const indexed = (await db.collection('core.agents').indexes()).map(i => Object.keys(i.key).join(','));
+    assert.ok(indexed.includes('keyIds') && !indexed.includes('keys.key'), indexed.join(' '));
+    await store.mark('nonce', `${long}\nn0nce`, '2026-12-04T00:10:00Z', '2026-12-04T00:00:00Z');
+    const marks = await db.collection('core.marks').find().toArray();
+    assert.ok(
+      marks.every(m => Buffer.byteLength(String(m._id)) < 2048),
+      'every mark id fits an index key',
+    );
+    await store.close();
+  });
+
+  it("moves an older store's index on key tokens to key ids, and finds its agents by key", async () => {
+    const db = await freshDb();
+    await db.collection('core.agents').createIndex({ 'keys.key': 1 }, { unique: true });
+    const { address, ...rest } = agent('ada@a.test', 'ed25519:k1');
+    await db.collection('core.agents').insertOne({ _id: address as never, ...rest, authorityVersion: 0 });
+    const store = await new MongoStore(db).init();
+    const doc = await db.collection('core.agents').findOne({ _id: 'ada@a.test' as never });
+    assert.deepEqual(doc?.keyIds, [sha256Hex('ed25519:k1')]);
+    const names = (await db.collection('core.agents').indexes()).map(i => i.name);
+    assert.ok(!names.includes('keys.key_1'), names.join(' '));
+    assert.equal((await store.agentByKey('ed25519:k1'))?.address, 'ada@a.test');
+    assert.equal(await store.createAgent(agent('bob@a.test', 'ed25519:k1')), 'key_in_use');
+    assert.equal((await store.agentByAddress('ada@a.test'))?.keys.length, 1);
+    assert.equal('keyIds' in (await store.agentByAddress('ada@a.test'))!, false, 'key ids stay in the store');
+    await new MongoStore(db).init();
+    await store.close();
+  });
+
+  it('repairs key ids an older writer left stale, and refuses to start on two agents holding one key', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    await store.createAgent(agent('ada@a.test', 'ed25519:k1'));
+    // An older version adds a key, setting keys alone.
+    const keys = [
+      ...(await store.agentByAddress('ada@a.test'))!.keys,
+      { key: 'ed25519:k2', added: '2026-12-04T00:00:00Z', revoked: null },
+    ];
+    await db.collection('core.agents').updateOne({ _id: 'ada@a.test' as never }, { $set: { keys } });
+    await new MongoStore(db).init();
+    assert.equal((await store.agentByKey('ed25519:k2'))?.address, 'ada@a.test');
+    // An older version, after the old index went, gives a second agent the same key.
+    const { address, ...rest } = agent('bob@a.test', 'ed25519:k1');
+    await db.collection('core.agents').insertOne({ _id: address as never, ...rest });
+    await assert.rejects(new MongoStore(db).init(), /Two agents hold one key/);
+    await store.close();
+  });
+
+  it('keeps counters and values with ML-DSA-65-length ids within the bound, and reads them back', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    const id = `ml-dsa-65:${'B'.repeat(2603)}\nn0nce`; // an ML-DSA-65 key token is 2613 characters
+    const now = '2026-12-04T00:00:00Z';
+    const later = '2026-12-04T01:00:00Z';
+    assert.equal(await store.count('rate', id, later, now), 1);
+    assert.equal(await store.count('rate', id, later, now), 2);
+    await store.setValue('code', id, { n: 1 }, later);
+    assert.deepEqual(await store.value('code', id, now), { n: 1 });
+    assert.equal(await store.renewValue('code', id, { n: 1 }, later), true);
+    assert.deepEqual(await store.valueOnce('pairing-scope', id, { n: 2 }, null, now), { n: 2 });
+    assert.equal(await store.releaseValue('code', id, { n: 1 }), true);
+    for (const name of ['core.counters', 'core.values'])
+      for (const doc of await db.collection(name).find().toArray())
+        assert.ok(
+          Buffer.byteLength(String(doc._id)) < 2048,
+          `${name} keeps a ${Buffer.byteLength(String(doc._id))}-byte id`,
+        );
+    await store.close();
+  });
+
+  it('carries a mark, counter and value an earlier version kept under a long raw id across the upgrade', async () => {
+    const db = await freshDb();
+    const id = `ml-dsa-65:${'C'.repeat(2603)}\nn0nce`; // a nonce id naming an ML-DSA-65 key, as the old shape kept it
+    const future = new Date('2099-01-01T00:00:00Z');
+    await db.collection('core.marks').insertOne({ _id: `nonce\n${id}` as never, expires: future });
+    await db.collection('core.counters').insertOne({ _id: `rate\n${id}` as never, n: 3, expires: future });
+    await db.collection('core.values').insertOne({ _id: `code\n${id}` as never, value: '{"n":1}', expires: future });
+    const store = await new MongoStore(db).init();
+    const now = '2026-12-04T00:00:00Z';
+    assert.equal(await store.marked('nonce', id, now), true, 'a nonce used before the upgrade is still used');
+    assert.equal(await store.mark('nonce', id, '2099-01-01T00:00:00Z', now), false, 'and cannot be used again');
+    assert.equal(await store.count('rate', id, '2099-01-01T00:00:00Z', now), 4, 'a counter keeps counting');
+    assert.deepEqual(await store.value('code', id, now), { n: 1 }, 'a value is still read');
+    const longRaw = (doc: { _id: unknown }) => Buffer.byteLength(String(doc._id).split('\n').slice(1).join('\n')) > 512;
+    for (const name of ['core.marks', 'core.counters', 'core.values'])
+      assert.equal((await db.collection(name).find().toArray()).filter(longRaw).length, 0, `${name} keeps a raw id`);
+    // Back from a rollback: the earlier version wrote a live raw mark beside an expired hashed one, and counted on.
+    const hashed = (scope: string) => `${scope}\nsha256:${sha256Hex(id)}`;
+    await db.collection('core.marks').updateOne({ _id: hashed('nonce') as never }, { $set: { expires: new Date(0) } });
+    await db.collection('core.marks').insertOne({ _id: `nonce\n${id}` as never, expires: future });
+    await db.collection('core.counters').insertOne({ _id: `rate\n${id}` as never, n: 2, expires: future });
+    await new MongoStore(db).init();
+    assert.equal(await store.marked('nonce', id, now), true, 'the later expiry wins');
+    assert.equal(await store.count('rate', id, '2099-01-01T00:00:00Z', now), 7, 'the counts add');
+    await store.close();
+  });
+
+  it('leaves key ids matching keys after every operation that changes keys', async () => {
+    const db = await freshDb();
+    const store = await new MongoStore(db).init();
+    const at = (n: number) => new Date(Date.parse('2026-12-04T00:00:00Z') + n * 1000).toISOString();
+    const entry = (key: string, n: number) => ({ key, added: at(n), revoked: null });
+    const matches = async (step: string) => {
+      const doc = (await db.collection('core.agents').findOne({ _id: 'ada@a.test' as never }))!;
+      assert.deepEqual(
+        doc.keyIds,
+        doc.keys.map((k: { key: string }) => sha256Hex(k.key)),
+        step,
+      );
+    };
+    await store.createAgent(agent('ada@a.test', 'k0'));
+    await matches('createAgent');
+    await store.addKey('ada@a.test', entry('k1', 1), 9);
+    await matches('addKey');
+    await store.revokeKey('ada@a.test', 'k0', at(2));
+    await matches('revokeKey');
+    await store.replaceKeys('ada@a.test', entry('k2', 3));
+    await matches('replaceKeys');
+    await store.addKey('ada@a.test', entry('k3', 4), 9);
+    await store.keepOnlyKey('ada@a.test', 'k3', at(5));
+    await matches('keepOnlyKey');
+    const pending = { key: 'k4', hash: 'h', completesAt: at(6) };
+    await store.beginRecovery('ada@a.test', pending, null, at(6));
+    assert.equal(await store.completeRecovery('ada@a.test', entry('k4', 7), pending), 'replaced');
+    await matches('completeRecovery');
+    await store.retireAgent('ada@a.test', at(8));
+    await matches('retireAgent');
+    await store.close();
+  });
+
+  it('keeps an id that begins sha256: apart from the digest of a long id', async () => {
+    const store = await new MongoStore(await freshDb()).init();
+    const long = 'x'.repeat(600);
+    assert.equal(await store.mark('nonce', long, '2026-12-04T00:10:00Z', '2026-12-04T00:00:00Z'), true);
+    assert.equal(await store.marked('nonce', `sha256:${sha256Hex(long)}`, '2026-12-04T00:01:00Z'), false);
+    assert.equal(await store.marked('nonce', long, '2026-12-04T00:01:00Z'), true);
+    await store.close();
+  });
+});
 
 describe('MongoStore sync cursors', () => {
   /**

@@ -40,7 +40,7 @@ development dependency no package may import, a JSON Schema validator.
 ## The protocol package
 
 `protocol/src/` has one file per concern: `canonical` (canonical JSON), `address`, `keys` (key tokens,
-Ed25519 and ML-DSA-65, validity at a time), `principal` (identifiers and pairing signatures), `message`,
+Ed25519, ML-DSA-65 and ML-DSA-87, validity at a time), `principal` (identifiers and pairing signatures), `message`,
 `envelope` (envelopes naming their server and recipients, claims and their authority), `documents`
 (server and agent documents, with `algorithms`), `resolve` (TXT records, well-known answers, server
 origins, how long an outcome may be cached), `request` (signed requests and the add-key proof), `limits`

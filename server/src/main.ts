@@ -12,10 +12,10 @@ const [command] = process.argv.slice(2);
 if (command === 'help' || command === '--help' || command === '-h') {
   process.stdout.write(`simon-server: the SIMON reference server, configured by the environment.
 
-  SIMON_ORIGIN=https://simon.example.com SIMON_SERVER_KEY=<alg>:<seed> simon-server
+  SIMON_ORIGIN=https://simon.example.com SIMON_SERVER_KEY=ed25519:<seed> simon-server
 
   SIMON_ORIGIN         this server's origin                                   required
-  SIMON_SERVER_KEY     the signing key, <alg>:<base64url 32-byte seed>        or SIMON_SERVER_KEY_FILE
+  SIMON_SERVER_KEY     the signing key, ed25519:<base64url 32-byte seed>      or SIMON_SERVER_KEY_FILE
   SIMON_DB             the sqlite file (default simon.sqlite)
   SIMON_PORT           the port to listen on (default 8080)
   SIMON_DEV=1          development: http and local hosts, a throwaway key

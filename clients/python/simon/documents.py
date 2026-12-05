@@ -108,21 +108,24 @@ def _read_object(body: bytes) -> dict[str, Any] | None:
 
 
 #: The algorithms version 1 defines (section 2.3).
-V1_ALGORITHMS = ("ed25519", "ml-dsa-65")
+V1_ALGORITHMS = ("ed25519", "ml-dsa-65", "ml-dsa-87")
 #: The algorithms every server verifies, and so every server document lists; ml-dsa-65 is optional and advertised.
-REQUIRED_ALGORITHMS = ("ed25519",)
+REQUIRED_ALGORITHMS = ("ed25519", "ml-dsa-87")
+#: What a reader requires a server document to list: ed25519, which servers sign with. It does not require
+#: ml-dsa-87, which servers built before it was required do not list (section 4).
+_READ_REQUIRES = "ed25519"
 _ALGORITHM_NAME = re.compile(r"[a-z0-9-]+")
 
 
 def _read_algorithms(value: Any) -> list[str] | None:
     """The algorithms a server document lists, in its order, or None: an array of algorithm names
-    (lower-case letters, digits and hyphens) that includes every required algorithm. Names this reader
-    does not know are kept."""
+    (lower-case letters, digits and hyphens) that includes ed25519. Names this reader does not know are
+    kept."""
     if not isinstance(value, list) or not all(
         isinstance(a, str) and _ALGORITHM_NAME.fullmatch(a) for a in value
     ):
         return None
-    return list(value) if all(a in value for a in REQUIRED_ALGORITHMS) else None
+    return list(value) if _READ_REQUIRES in value else None
 
 
 def _read_limits(value: Any) -> dict[str, int] | None:

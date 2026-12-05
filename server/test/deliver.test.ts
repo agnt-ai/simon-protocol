@@ -356,12 +356,12 @@ describe('deliver (spec section 6.3)', async () => {
 });
 
 describe("the server's bound beside the message", () => {
-  it('accepts a maximal spec-valid envelope: longest recipients, extras at their bound, ML-DSA-65 signatures', async () => {
+  it('accepts a maximal spec-valid envelope: longest recipients, extras at their bound, ML-DSA-87 signatures', async () => {
     const fed = new Federation();
     const domain = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(63), 'd'.repeat(56), 'test'].join('.');
     const alpha = await fed.server('alpha', { config: { hostedDomains: ['alpha.test', domain] } });
     const peer = new Peer(fed, 'peer');
-    peer.key = generateKey('ml-dsa-65').privateKey;
+    peer.key = generateKey('ml-dsa-87').privateKey;
     const zed = peer.agent('zed');
     const to = Array.from({ length: 100 }, (_, i) => `${String(i).padStart(64, 'r')}@${domain}`);
     const m = peer.message(zed, to, 'to a hundred');

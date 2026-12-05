@@ -1,4 +1,4 @@
-"""Key tokens, the two algorithms of version 1, key history, and the agent's signing key (spec 2.3, 2.4).
+"""Key tokens, the three algorithms of version 1, key history, and the agent's signing key (spec 2.3, 2.4).
 
 A key is written as one string, its key token: the algorithm name, a colon, and the raw public key in
 canonical base64url (``ed25519:11qY...``). A token naming an algorithm this reader does not implement is
@@ -14,6 +14,7 @@ import re
 import secrets
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from . import ed25519, mldsa
@@ -35,10 +36,17 @@ class Algorithm:
     verify: Callable[[bytes, bytes, bytes], bool]
 
 
+def _ml_dsa(params: mldsa.ParameterSet) -> Algorithm:
+    # FIPS 204's pkDecode reads any key of the right length as a key.
+    return Algorithm(
+        params.public_key_bytes, params.signature_bytes, lambda raw: True, partial(mldsa.verify, params)
+    )
+
+
 ALGORITHMS: Mapping[str, Algorithm] = {
     "ed25519": Algorithm(32, 64, ed25519.is_public_key, ed25519.verify),
-    # FIPS 204's pkDecode reads any 1952 bytes as a key.
-    "ml-dsa-65": Algorithm(mldsa.PUBLIC_KEY_BYTES, mldsa.SIGNATURE_BYTES, lambda raw: True, mldsa.verify),
+    "ml-dsa-65": _ml_dsa(mldsa.ML_DSA_65),
+    "ml-dsa-87": _ml_dsa(mldsa.ML_DSA_87),
 }
 
 _KEY_TOKEN = re.compile(r"([a-z0-9-]+):([A-Za-z0-9_-]+)")

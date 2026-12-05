@@ -2,7 +2,9 @@
  * The server's Store on MongoDB and Amazon DocumentDB, verified by the shared contract suite
  * (test/store.test.ts). Each rule is one atomic document write or a unique index:
  *
- *   core.agents      one document per address; a unique index on `keys.key` gives a key to one agent
+ *   core.agents      one document per address; a unique index on `keyIds`, the SHA-256 of each key token,
+ *                    gives a key to one agent (DocumentDB bounds an index key at 2048 bytes, and an ML-DSA
+ *                    token is longer)
  *   core.messages    one per id, the message and claims kept as canonical JSON text (a later version's
  *                    members may be anything); a published one numbered from one counter, to page by; one
  *                    written here with its position in its author's sync stream
@@ -35,6 +37,7 @@ import {
   canonicalize,
   header,
   namedFiles,
+  sha256Hex,
   type AnyMessage,
   type Claim,
   type Hints,
@@ -67,6 +70,8 @@ import { insertOnce, isDuplicate } from './db.ts';
 
 interface AgentDoc extends Omit<Agent, 'address'> {
   _id: string;
+  /** The SHA-256 of each key token, in the order of `keys`, for the unique index; absent on older documents. */
+  keyIds?: string[];
   recoveryMigrated?: boolean;
   recovery?: { value: string; expires: Date | null } | null;
 }
@@ -238,6 +243,18 @@ const authoritySnapshot = (version: AgentDoc['authorityVersion']): Filter<AgentD
 const backoff = (attempt: number) =>
   new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(100, 2 ** attempt)));
 const key = (scope: string, id: string) => `${scope}\n${id}`;
+/** Mark, counter and value ids longer than this are kept by their SHA-256, inside DocumentDB's 2048-byte index key. */
+const MAX_SCOPED_ID_BYTES = 512;
+/**
+ * A mark, counter or value's `_id`: a long id (a nonce mark naming an ML-DSA key, for one) by its SHA-256, and so
+ * is any id that already begins `sha256:`, so no id can stand for another's digest.
+ */
+const scoped = (scope: string, id: string) =>
+  Buffer.byteLength(id) > MAX_SCOPED_ID_BYTES || id.startsWith('sha256:')
+    ? key(scope, `sha256:${sha256Hex(id)}`)
+    : key(scope, id);
+/** `keys` with the ids the unique index holds, to write together. */
+const withKeyIds = (keys: AgentKey[]) => ({ keys, keyIds: keys.map(k => sha256Hex(k.key)) });
 /** Inbox entries naming one part read for one holder, at most (heldFor). */
 const HELD_ENTRIES = 1000;
 /** Rows of each child collection examined for a missing message per sweep, resuming where the last stopped. */
@@ -395,10 +412,15 @@ export class MongoStore implements Store {
 
   /** One index, made or found made, its build tried again while another build holds its collection. */
   async #index(collection: Collection<never>, keys: IndexSpecification, options: CreateIndexesOptions = {}) {
+    await this.#retryBuild(() => collection.createIndex(keys, options));
+  }
+
+  /** An index change, tried again after a jittered wait while another build holds its collection. */
+  async #retryBuild(change: () => Promise<unknown>) {
     const { attempts, delayMs, maxDelayMs } = this.#indexBuilds;
     for (let attempt = 1; ; attempt++) {
       try {
-        await collection.createIndex(keys, options);
+        await change();
         return;
       } catch (e) {
         if (attempt >= attempts || !isIndexBuildConflict(e)) throw e;
@@ -418,7 +440,6 @@ export class MongoStore implements Store {
   async init(): Promise<this> {
     const indexes: [Collection<never>, IndexSpecification, CreateIndexesOptions?][] = [
       [this.#retractions, { owner: 1, target: 1, author: 1 }],
-      [this.#agents, { 'keys.key': 1 }, { unique: true }],
       [this.#messages, { 'parts.sha256': 1 }],
       [this.#messages, { carrier: 1, 'parts.sha256': 1 }],
       [this.#messages, { expires: 1 }],
@@ -463,6 +484,28 @@ export class MongoStore implements Store {
       if (r.matchedCount === 0 && stuck === s._id) throw new Error(`Cannot upgrade the reservations of ${s._id}.`);
       stuck = r.matchedCount === 0 ? s._id : null;
     }
+    // Every agent's key ids match its keys before the unique index on them is built, so the index needs no
+    // partial filter (which not every DocumentDB version has). Then the index on the tokens themselves goes: an
+    // ML-DSA token is longer than DocumentDB lets an index key be. Old and new versions must not write at once.
+    try {
+      for await (const doc of this.#agents.find({}, { projection: { keys: 1, keyIds: 1 } })) {
+        const { keyIds } = withKeyIds(doc.keys ?? []);
+        if (JSON.stringify(doc.keyIds) !== JSON.stringify(keyIds))
+          await this.#agents.updateOne({ _id: doc._id, keys: doc.keys }, { $set: { keyIds } });
+      }
+      await this.#index(this.#agents as never, { keyIds: 1 }, { unique: true });
+    } catch (e) {
+      if (isDuplicate(e))
+        throw new Error(
+          `Two agents hold one key, or two hold none; resolve them in core.agents before this version starts. ${e}`,
+        );
+      throw e;
+    }
+    await this.#retryBuild(async () => {
+      if ((await this.#agents.indexes()).some(i => i.name === 'keys.key_1')) await this.#agents.dropIndex('keys.key_1');
+    }).catch((e: unknown) => {
+      if (!(e instanceof MongoServerError && (e.codeName === 'IndexNotFound' || e.code === 27))) throw e;
+    });
     for await (const e of this.#inbox.find({ taken: { $exists: false } }))
       await this.#inbox.updateOne({ _id: e._id, taken: { $exists: false } }, { $set: { taken: receivedAt(e) } });
     // Entries an earlier version wrote learn their message's file hashes, a batch of messages at a time.
@@ -505,7 +548,7 @@ export class MongoStore implements Store {
         { $set: { generation: randomUUID() } },
       );
     // Startup migration is drained/exclusive. A permanent checkpoint excludes future new accounts.
-    const checkpoint = key('migration', 'sync-history-gap-v1');
+    const checkpoint = scoped('migration', 'sync-history-gap-v1');
     if (!(await this.#values.findOne({ _id: checkpoint }))) {
       const ambiguous = await this.#messages.findOne({
         deleted: { $ne: true },
@@ -517,10 +560,34 @@ export class MongoStore implements Store {
       if (ambiguous)
         for await (const a of this.#agents.find({}))
           await insertOnce(
-            () => this.#values.insertOne({ _id: key('sync-history-gap', a._id), value: 'true', expires: null }),
+            () => this.#values.insertOne({ _id: scoped('sync-history-gap', a._id), value: 'true', expires: null }),
             '_id',
           );
       await insertOnce(() => this.#values.insertOne({ _id: checkpoint, value: 'true', expires: null }), '_id');
+    }
+    // Marks, counters and values an earlier version kept under a raw id over 512 bytes move to the id's SHA-256
+    // before anything is served, so a nonce marked just before an upgrade is still seen as used just after it.
+    // This runs on every start, so a return after a rollback is covered too; expiry keeps these collections
+    // small. Where a hashed record is already there, the two merge: a mark keeps the later expiry, a counter
+    // adds the counts, a value keeps the hashed one.
+    const merges = [
+      [this.#marks, (d: Expiring) => ({ $max: { expires: d.expires } })],
+      [this.#counters, (d: Expiring) => ({ $inc: { n: d.n ?? 0 }, $max: { expires: d.expires } })],
+      [this.#values, () => null],
+    ] as const;
+    for (const [collection, merge] of merges) {
+      for await (const { _id: raw } of collection.find({}, { projection: { _id: 1 } })) {
+        const at = raw.indexOf('\n');
+        if (at < 0 || Buffer.byteLength(raw.slice(at + 1)) <= MAX_SCOPED_ID_BYTES) continue;
+        const doc = await collection.findOne({ _id: raw });
+        if (!doc) continue;
+        const { _id, ...rest } = doc;
+        const hashed = scoped(raw.slice(0, at), raw.slice(at + 1));
+        const update = merge(doc);
+        if (!(await insertOnce(() => collection.insertOne({ ...rest, _id: hashed }), '_id')) && update)
+          await collection.updateOne({ _id: hashed }, update as never);
+        await collection.deleteOne({ _id: raw });
+      }
     }
     await this.#bootstrapRetractions();
     // Older public records receive listing-only positions in their previous publication order. They are
@@ -543,7 +610,15 @@ export class MongoStore implements Store {
 
   #agent(doc: AgentDoc | null): Agent | null {
     if (!doc) return null;
-    const { _id, recovery: _recovery, recoveryMigrated: _migrated, authorityVersion, recoveryEpoch, ...rest } = doc;
+    const {
+      _id,
+      keyIds: _keyIds,
+      recovery: _recovery,
+      recoveryMigrated: _migrated,
+      authorityVersion,
+      recoveryEpoch,
+      ...rest
+    } = doc;
     return structuredClone({
       address: _id,
       ...rest,
@@ -561,6 +636,7 @@ export class MongoStore implements Store {
       await this.#agents.insertOne({
         _id: address,
         ...structuredClone(rest),
+        ...withKeyIds(structuredClone(rest.keys)),
         authorityVersion: 0,
         recoveryMigrated: true,
         recovery: null,
@@ -568,7 +644,7 @@ export class MongoStore implements Store {
       return 'created' as const;
     } catch (e) {
       if (isDuplicate(e, '_id')) return 'address_taken' as const;
-      if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+      if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
       throw e;
     }
   }
@@ -578,7 +654,7 @@ export class MongoStore implements Store {
   }
 
   async agentByKey(key: string) {
-    return this.#agent(await this.#agents.findOne({ 'keys.key': key }));
+    return this.#agent(await this.#agents.findOne({ keyIds: sha256Hex(key) }));
   }
 
   async addKey(address: string, entry: AgentKey, maxActive: number, admit?: AgentAdmission) {
@@ -599,7 +675,7 @@ export class MongoStore implements Store {
           { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
           {
             $set: {
-              keys,
+              ...withKeyIds(keys),
               ...(doc.authorizedKeys === undefined ? {} : { authorizedKeys: [...doc.authorizedKeys, entry.key] }),
             },
             $inc: { authorityVersion: 1 },
@@ -607,7 +683,7 @@ export class MongoStore implements Store {
         );
         if (r.matchedCount) return 'added' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }
@@ -629,7 +705,7 @@ export class MongoStore implements Store {
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
         {
           $set: {
-            keys,
+            ...withKeyIds(keys),
             ...(doc.authorizedKeys === undefined ? {} : { authorizedKeys: doc.authorizedKeys.filter(k => k !== key) }),
           },
           $inc: { authorityVersion: 1 },
@@ -650,13 +726,13 @@ export class MongoStore implements Store {
         const r = await this.#agents.updateOne(
           { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
           {
-            $set: { keys, recovery: null, authorizedKeys: [entry.key] },
+            $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [entry.key] },
             $inc: { authorityVersion: 1, recoveryEpoch: 1 },
           },
         );
         if (r.matchedCount) return 'replaced' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }
@@ -669,7 +745,10 @@ export class MongoStore implements Store {
       const keys = doc.keys.map(k => (k.key === key ? { ...k } : { ...k, revoked: k.revoked ?? at }));
       const r = await this.#agents.updateOne(
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
-        { $set: { keys, recovery: null, authorizedKeys: [key] }, $inc: { authorityVersion: 1, recoveryEpoch: 1 } },
+        {
+          $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [key] },
+          $inc: { authorityVersion: 1, recoveryEpoch: 1 },
+        },
       );
       if (r.matchedCount) return 'kept' as const;
     }
@@ -692,7 +771,13 @@ export class MongoStore implements Store {
       const r = await this.#agents.updateOne(
         { _id: address, keys: doc.keys, retiredAt: null, ...authoritySnapshot(doc.authorityVersion) },
         {
-          $set: { keys, retiredAt: at, unpairing: unpairing ?? null, recovery: null, authorizedKeys: [] },
+          $set: {
+            ...withKeyIds(keys),
+            retiredAt: at,
+            unpairing: unpairing ?? null,
+            recovery: null,
+            authorizedKeys: [],
+          },
           $inc: { authorityVersion: 1, recoveryEpoch: 1 },
         },
       );
@@ -809,13 +894,13 @@ export class MongoStore implements Store {
             recovery: doc.recovery,
           },
           {
-            $set: { keys, recovery: null, authorizedKeys: [entry.key] },
+            $set: { ...withKeyIds(keys), recovery: null, authorizedKeys: [entry.key] },
             $inc: { authorityVersion: 1, recoveryEpoch: 1 },
           },
         );
         if (r.matchedCount) return 'replaced' as const;
       } catch (e) {
-        if (isDuplicate(e, 'keys.key')) return 'key_in_use' as const;
+        if (isDuplicate(e, 'keyIds')) return 'key_in_use' as const;
         throw e;
       }
     }
@@ -2269,7 +2354,7 @@ export class MongoStore implements Store {
   async mark(scope: string, id: string, expiresAt: string, now: string) {
     try {
       const r = await this.#marks.updateOne(
-        { _id: key(scope, id), expires: { $lte: date(now) } },
+        { _id: scoped(scope, id), expires: { $lte: date(now) } },
         { $set: { expires: date(expiresAt) } },
         { upsert: true },
       );
@@ -2281,11 +2366,11 @@ export class MongoStore implements Store {
   }
 
   async marked(scope: string, id: string, now: string) {
-    return (await this.#marks.countDocuments({ _id: key(scope, id), expires: { $gt: date(now) } })) > 0;
+    return (await this.#marks.countDocuments({ _id: scoped(scope, id), expires: { $gt: date(now) } })) > 0;
   }
 
   async count(scope: string, id: string, expiresAt: string, now: string, by = 1): Promise<number> {
-    const _id = key(scope, id);
+    const _id = scoped(scope, id);
     await this.#counters.deleteOne({ _id, expires: { $lte: date(now) } });
     for (;;) {
       try {
@@ -2309,7 +2394,7 @@ export class MongoStore implements Store {
       return held ? (JSON.parse(held.value) as T) : null;
     }
     const doc = await this.#values.findOne({
-      _id: key(scope, id),
+      _id: scoped(scope, id),
       $or: [{ expires: null }, { expires: { $gt: date(now) } }],
     });
     return doc ? (JSON.parse(doc.value!) as T) : null;
@@ -2320,7 +2405,7 @@ export class MongoStore implements Store {
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
     const expires = expiresAt === null ? null : date(expiresAt);
     await this.#values.updateOne(
-      { _id: key(scope, id) },
+      { _id: scoped(scope, id) },
       { $set: { value: JSON.stringify(value), expires } },
       { upsert: true },
     );
@@ -2329,7 +2414,7 @@ export class MongoStore implements Store {
   async releaseValue(scope: string, id: string, value: unknown) {
     if (scope === 'recovery')
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
-    const r = await this.#values.deleteOne({ _id: key(scope, id), value: JSON.stringify(value) });
+    const r = await this.#values.deleteOne({ _id: scoped(scope, id), value: JSON.stringify(value) });
     return r.deletedCount === 1;
   }
 
@@ -2337,7 +2422,7 @@ export class MongoStore implements Store {
     if (scope === 'recovery')
       throw new Error('The recovery scope is reserved; use beginRecovery, completeRecovery or cancelRecovery.');
     const r = await this.#values.updateOne(
-      { _id: key(scope, id), value: JSON.stringify(value) },
+      { _id: scoped(scope, id), value: JSON.stringify(value) },
       { $set: { expires: date(expiresAt) } },
     );
     return r.matchedCount === 1;
@@ -2350,7 +2435,7 @@ export class MongoStore implements Store {
     try {
       // Replace only an expired value; with none there, the upsert inserts.
       await this.#values.updateOne(
-        { _id: key(scope, id), expires: { $ne: null, $lte: date(now) } },
+        { _id: scoped(scope, id), expires: { $ne: null, $lte: date(now) } },
         { $set: { value: JSON.stringify(value), expires } },
         { upsert: true },
       );
@@ -2371,7 +2456,7 @@ export class MongoStore implements Store {
     limit: number,
     projection: Document,
   ): Promise<T[]> {
-    const mark = key('sweep-position', name);
+    const mark = scoped('sweep-position', name);
     const from = await this.#values.findOne({ _id: mark });
     const after = from?.value ? (JSON.parse(from.value) as string) : null;
     const rows = (await collection

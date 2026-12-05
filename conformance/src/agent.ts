@@ -16,6 +16,7 @@ import {
   type Message,
   type Part,
   VERSION,
+  type AlgorithmName,
 } from '@agnt-sdk/simon-protocol';
 import type { Req, Res, T } from './harness.ts';
 
@@ -81,7 +82,7 @@ export class TargetAgent {
     this.address = address;
   }
 
-  static fresh(server: { origin: string; now: () => number }, alg: 'ed25519' | 'ml-dsa-65' = 'ed25519') {
+  static fresh(server: { origin: string; now: () => number }, alg: AlgorithmName = 'ed25519') {
     return new TargetAgent(server, generateKey(alg).privateKey);
   }
 

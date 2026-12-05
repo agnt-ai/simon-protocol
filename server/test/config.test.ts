@@ -26,11 +26,14 @@ describe('configuration', () => {
       SIMON_KEY_CHANGE_HOLD: '600',
       SIMON_RETENTION_DAYS: '14',
       SIMON_SYNC_DAYS: '10',
+      SIMON_MAX_HEADER_BYTES: '131072',
     });
     assert.deepEqual(c.hostedDomains, ['example.com', 'agents.example.com']);
     assert.equal(c.leaseDomain, 'lease.example.com');
     assert.equal(keyToken(c.serverKey), keyToken(privateKeyFromSeed('ed25519', Buffer.alloc(32, 7))));
     assert.deepEqual([c.port, c.keyChangeHoldSeconds, c.retentionDays, c.syncDays], [9000, 600, 14, 10]);
+    assert.equal(c.maxHeaderBytes, 131072);
+    assert.equal(loadConfig(base).maxHeaderBytes, 65536, 'room for ML-DSA-87 headers and hints by default');
     assert.deepEqual(c.rates.send, { limit: 10, seconds: 60 });
     assert.deepEqual(c.trustedNetworks, [], 'no private network is trusted by default');
     assert.equal(c.tls, null);
@@ -77,6 +80,8 @@ describe('configuration', () => {
       { SIMON_SERVER_KEY: undefined },
       { SIMON_SERVER_KEY: 'ed25519:short' },
       { SIMON_SERVER_KEY: `rsa:${seed}` },
+      { SIMON_SERVER_KEY: `ml-dsa-87:${seed}` },
+      { SIMON_NEXT_SERVER_KEY: `ml-dsa-65:${seed}` },
       { SIMON_HOSTED_DOMAINS: 'not a domain' },
       { SIMON_LEASE_DOMAIN: 'example.com', SIMON_HOSTED_DOMAINS: 'example.com' },
       { SIMON_PORT: '70000' },
@@ -87,6 +92,8 @@ describe('configuration', () => {
       { SIMON_RETENTION_DAYS: '3' },
       { SIMON_SYNC_DAYS: '0' },
       { SIMON_SYNC_DAYS: '31' },
+      { SIMON_MAX_HEADER_BYTES: '32768' },
+      { SIMON_MAX_HEADER_BYTES: '2000000' },
       { SIMON_DEV: 'yes' },
       { SIMON_DEV_RESOLVE: 'peer.test=http://127.0.0.1:9999' },
       { SIMON_TRUSTED_NETWORKS: '0.0.0.0/0' },

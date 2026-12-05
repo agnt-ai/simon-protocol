@@ -45,6 +45,8 @@ export interface ClientFaults {
   unknownTokenEmpty?: boolean;
   omitSent?: boolean;
   stalledToken?: boolean;
+  /** Refuse to register an agent whose key is ml-dsa-87, which every server must take. */
+  refuseMlDsa87?: boolean;
 }
 export async function startToy(resolve: Record<string, string>, faults: ClientFaults = {}) {
   const key = generateKey();
@@ -125,6 +127,8 @@ export async function startToy(resolve: Record<string, string>, faults: ClientFa
     }
     if (path === '/simon/register') {
       const wanted = JSON.parse(body.toString()).key;
+      if (faults.refuseMlDsa87 && String(wanted).startsWith('ml-dsa-87:'))
+        throw new WireError(400, 'invalid', 'This server takes no ml-dsa-87 key.', { field: 'key' });
       const { agent } = await auth(req, body, now, wanted);
       if (agent) return [200, account(agent)];
       const address = `a${++leased}@toy.test`;

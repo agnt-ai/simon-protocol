@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateKey } from '@agnt-sdk/simon-protocol';
+import { generateKey, type AlgorithmName } from '@agnt-sdk/simon-protocol';
 import { Agent } from './agent.ts';
 import { invalid, originArg } from './errors.ts';
 import type { Transport } from './http.ts';
@@ -35,7 +35,7 @@ export const addressFile = (home: string) => path.join(home, 'address.json');
  * there first; the key that won is then read back. Every concurrent caller gets the same key, and no
  * reader ever sees a partly written file.
  */
-export function ensureKeyFile(file: string, alg: 'ed25519' | 'ml-dsa-65' = 'ed25519'): string {
+export function ensureKeyFile(file: string, alg: AlgorithmName = 'ed25519'): string {
   const existing = readIfExists(file);
   if (existing !== null) return existing;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

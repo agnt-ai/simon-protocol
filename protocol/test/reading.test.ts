@@ -21,7 +21,7 @@ import {
   type Message,
   type UnsignedSignal,
 } from '../src/index.ts';
-import { ada, carol, erin, exampleCom, frank, keyEntry, signedQuestion } from './fixtures.ts';
+import { ada, carol, dora, erin, exampleCom, frank, keyEntry, signedQuestion } from './fixtures.ts';
 
 const code = (fn: () => unknown) => {
   try {
@@ -88,10 +88,12 @@ describe('signals', () => {
   });
 
   it('carry a post-quantum signature: the 4096 bound leaves the signature out', () => {
-    const signal = signSignal(read, carol.privateKey);
-    assert.ok(signal.signature.length > 4096, 'an ML-DSA-65 signature alone is longer than 4096 characters');
-    assert.deepEqual(parseSignal(Buffer.from(canonicalize(signal)), receiver), signal);
-    assert.equal(verifySignal(signal, [keyEntry(carol.key)], NOW), true);
+    for (const k of [carol, dora]) {
+      const signal = signSignal(read, k.privateKey);
+      assert.ok(signal.signature.length > 4096, 'an ML-DSA signature alone is longer than 4096 characters');
+      assert.deepEqual(parseSignal(Buffer.from(canonicalize(signal)), receiver), signal);
+      assert.equal(verifySignal(signal, [keyEntry(k.key)], NOW), true);
+    }
   });
 
   it("live five minutes either side of the receiver's clock", () => {

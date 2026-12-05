@@ -123,6 +123,8 @@ describe('migrated sync checks catch planted client faults', () => {
     ['unknownTokenEmpty', 'sync.unknown-token'],
     ['omitSent', 'sync.sent'],
     ['stalledToken', 'sync.paging'],
+    ['refuseMlDsa87', 'register.ml-dsa-87'],
+    ['refuseMlDsa87', 'send.ml-dsa-87'],
   ] as const) {
     it(`rejects ${fault} through ${id}`, async () => {
       const port = await freePort('127.0.0.1');

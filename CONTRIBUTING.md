@@ -64,7 +64,7 @@ It does not run the image check (its machines have no Docker): run that yourself
 Dockerfile or to how the server starts and stops.
 
 The conformance suite against the basic server, run as [conformance/readme.md](conformance/readme.md)
-says with every optional check on, passes 260 of its 264 checks and skips `sent.expired`, which needs
+says with every optional check on, passes 263 of its 267 checks and skips `sent.expired`, which needs
 the server's clock moved by days, `deliver.no-lookup-before-signature`, which can see a lookup only
 through a public tunnel, and `security.tls-version` and `security.tls-certificate`, which need an
 `https:` origin. A run takes a few minutes.

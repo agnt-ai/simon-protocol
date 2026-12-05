@@ -63,6 +63,32 @@ Every rule is a single-document write with plain update operators (`$set`, `$set
 `$function`, sessions or transactions, and reads only from the primary. A duplicate is recognised by the unique index it hit, from the error's
 key pattern or, when a server sends none, from the index's default name (`isDuplicate(error, field)`).
 
+DocumentDB bounds an index key at 2048 bytes, and an ML-DSA key token is longer (3466 characters for `ml-dsa-87`).
+So the unique index that gives a key to one agent holds `keyIds`, the SHA-256 of each token, not the tokens, and
+a mark, counter or value whose id passes 512 bytes (a nonce mark naming an ML-DSA key, for instance) or begins
+`sha256:` is kept by the id's SHA-256. `init()` brings every agent's `keyIds` into line with its keys, builds the
+unique index on them, then drops the earlier index on `keys.key`; it refuses to start if two agents hold one key.
+The index needs no partial filter, so it builds on every DocumentDB version.
+
+Upgrading from a version before `keyIds`: stop every old process before a new one runs `init()`. An old process
+writing after the upgrade leaves keys the new index does not hold until the next `init()`, and an old process
+starting again rebuilds the index on `keys.key`, which DocumentDB refuses once an ML-DSA key is stored. Mint no
+ML-DSA keys until every process runs this version. To roll back to an earlier version, drop the `keyIds_1`
+index first: an earlier version writes agents without `keyIds`, which the index refuses after the first. On DocumentDB, a rollback works only while no ML-DSA key is stored: the earlier version rebuilds the
+index on `keys.key`, which refuses an ML-DSA key token, and no operation of the store removes a token from an
+agent's keys (revoking or retiring only marks it). Once any agent stores an ML-DSA key, which any agent holding its
+own key can do as soon as this version serves, the way back is a restore from a snapshot taken before the upgrade.
+Start one process first and let its `init()` finish before starting the rest: concurrent first starts can add a
+counter that the upgrade moves twice (it only ever counts more, never less).
+`init()` reads every agent document on each start, to keep `keyIds` in line.
+
+An earlier version stored a mark, counter or value whose id passes 512 bytes under that raw id (on DocumentDB only
+up to its 2048-byte index key). Every `init()` of this version moves each such record to its hashed id before
+serving, merging with a hashed record already there (a mark keeps the later expiry, a counter adds the counts), so a
+nonce used just before an upgrade is still refused just after it. Expiry keeps the scan small. Rolling back is the
+other direction: the earlier version cannot see hashed marks, so keep every process down for eleven minutes (a
+signed request stays valid about ten) before an earlier version starts, as well as dropping `keyIds_1`.
+
 ## Several processes on one database
 
 What the server's background work claims through the store is safe to run in several processes at once;

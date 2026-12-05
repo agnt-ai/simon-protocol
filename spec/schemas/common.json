@@ -48,7 +48,7 @@
     "keyToken": {
       "type": "string",
       "pattern": "^[a-z0-9-]+:[A-Za-z0-9_-]+$",
-      "description": "An algorithm name, a colon, and the raw public key in base64url: ed25519:... or ml-dsa-65:... (protocol.md 2.3)."
+      "description": "An algorithm name, a colon, and the raw public key in base64url: ed25519:..., ml-dsa-65:... or ml-dsa-87:... (protocol.md 2.3)."
     },
     "principal": {
       "type": "string",

@@ -26,7 +26,7 @@ import { buildFrom, Prerequisite, type Ctx } from '../context.ts';
 import { sleep, type Res, type T } from '../harness.ts';
 import { LONG_AGO, type PeerAgent } from '../peer.ts';
 import { resign } from '../agent.ts';
-import { awaitSync, def, readSync } from './common.ts';
+import { awaitSync, def, ML_DSA_CHECKS, requireAdvertised, readSync } from './common.ts';
 
 const S = 'PROTOCOL 6.3';
 const HOUR = 3600;
@@ -1686,22 +1686,25 @@ def(
   },
 );
 
-def(
-  {
-    id: 'deliver.author-ml-dsa',
-    section: `${S} step 11, PROTOCOL 2.3`,
-    level: 'must',
-    title: 'A server that advertises ML-DSA-65 verifies it',
-    expected:
-      '202 for a message signed by an author whose key is ml-dsa-65, to a server whose document lists ml-dsa-65',
-  },
-  async (t: T, ctx: Ctx) => {
-    if (!(await ctx.serverDoc()).doc.algorithms.includes('ml-dsa-65'))
-      t.skip('the server does not advertise ml-dsa-65, which is optional');
-    const { m } = await valid(ctx, {}, ctx.peer.agent('mldsa', { alg: 'ml-dsa-65' }));
-    accepted(t, await ctx.deliver(t, ctx.peer.envelope(m)));
-  },
-);
+for (const c of ML_DSA_CHECKS) {
+  const { alg, id } = c;
+  def(
+    {
+      id: `deliver.author-${id}`,
+      section: `${S} step 11, PROTOCOL 2.3`,
+      level: 'must',
+      title: c.optional
+        ? `A server that advertises ${alg.toUpperCase()} verifies it`
+        : `Every server verifies ${alg.toUpperCase()}`,
+      expected: `202 for a message signed by an author whose key is ${alg}, to ${c.optional ? `a server whose document lists ${alg}` : 'any server'}`,
+    },
+    async (t: T, ctx: Ctx) => {
+      await requireAdvertised(t, ctx, c);
+      const { m } = await valid(ctx, {}, ctx.peer.agent(alg, { alg }));
+      accepted(t, await ctx.deliver(t, ctx.peer.envelope(m)));
+    },
+  );
+}
 
 /** A key token of an algorithm no implementation knows, well formed as a token. */
 const FUTURE_KEY = `x-future-alg:${Buffer.alloc(32, 9).toString('base64url')}`;

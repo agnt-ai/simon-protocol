@@ -1,8 +1,42 @@
 /** Helpers the check files share. */
 import { readAgentDocument, type KeyEntry } from '@agnt-sdk/simon-protocol';
 import { check, poll, type CheckSpec, type T } from '../harness.ts';
-import type { Ctx } from '../context.ts';
+import { Prerequisite, type Ctx } from '../context.ts';
 import type { TargetAgent } from '../agent.ts';
+
+/**
+ * The ML-DSA algorithms, each with checks of its own: the suffix of those checks' ids (ML-DSA-65's as first
+ * named), and whether a server may leave it out (spec section 2.3).
+ */
+export const ML_DSA_CHECKS = [
+  { alg: 'ml-dsa-65', id: 'ml-dsa', optional: true },
+  { alg: 'ml-dsa-87', id: 'ml-dsa-87', optional: false },
+] as const;
+
+type MlDsaCheck = (typeof ML_DSA_CHECKS)[number];
+
+/** The servers a check of `c` holds on: every one for a required algorithm, else those that advertise it. */
+export const serversFor = (c: MlDsaCheck) => (c.optional ? `a server that advertises ${c.alg}` : 'every server');
+
+/**
+ * An agent with a `c.alg` key. For a required algorithm a refused registration is a failure, not a skip, once an
+ * `ed25519` agent shows the server registers agents at all.
+ */
+export async function mlDsaAgent(t: T, ctx: Ctx, c: MlDsaCheck): Promise<TargetAgent> {
+  try {
+    return await ctx.agent(c.alg, c.alg);
+  } catch (e) {
+    if (c.optional || !(e instanceof Prerequisite)) throw e;
+    await ctx.agent('ed25519-baseline');
+    return t.fail(`an agent with an ${c.alg} key could not register: ${e.message}`);
+  }
+}
+
+/** Skip the check when its algorithm is optional and the server does not advertise it. */
+export async function requireAdvertised(t: T, ctx: Ctx, c: MlDsaCheck) {
+  if (c.optional && !(await ctx.serverDoc()).doc.algorithms.includes(c.alg))
+    t.skip(`the server does not advertise ${c.alg}, which is optional`);
+}
 
 /** Declare a check that gets the shared context. */
 export const def = (spec: CheckSpec, run: (t: T, ctx: Ctx) => Promise<void>) => check<Ctx>(spec, run);

@@ -16,7 +16,16 @@ import {
 import { TargetAgent } from '../agent.ts';
 import { Prerequisite, type Ctx } from '../context.ts';
 import { problem, sleep, type Res, type T } from '../harness.ts';
-import { agentDocument, def, lists, readSync } from './common.ts';
+import {
+  agentDocument,
+  def,
+  lists,
+  ML_DSA_CHECKS,
+  mlDsaAgent,
+  requireAdvertised,
+  serversFor,
+  readSync,
+} from './common.ts';
 
 const S = 'CLIENT register';
 const R = 'CLIENT Recovery';
@@ -323,24 +332,25 @@ def(
   },
 );
 
-def(
-  {
-    id: 'register.ml-dsa',
-    section: `${S}, PROTOCOL 2.3`,
-    level: 'must',
-    title: 'An agent may hold an ML-DSA-65 key',
-    expected:
-      'on a server that advertises ml-dsa-65, registering with an ml-dsa-65 key succeeds, its document lists the key, and requests it signs answer 200',
-  },
-  async (t: T, ctx: Ctx) => {
-    if (!(await ctx.serverDoc()).doc.algorithms.includes('ml-dsa-65'))
-      t.skip('the server does not advertise ml-dsa-65, which is optional');
-    const m = await ctx.agent('mldsa', 'ml-dsa-65');
-    const { read } = await agentDocument(t, ctx, m.address);
-    t.assert(read && lists(read.keys, m.token), 'the agent document does not list the ml-dsa-65 key');
-    t.status(await m.sync(t, 'limit=1'), 200, 'a request signed with ml-dsa-65');
-  },
-);
+for (const c of ML_DSA_CHECKS) {
+  const { alg, id } = c;
+  def(
+    {
+      id: `register.${id}`,
+      section: `${S}, PROTOCOL 2.3`,
+      level: 'must',
+      title: `An agent may hold an ${alg.toUpperCase()} key`,
+      expected: `on ${serversFor(c)}, registering with an ${alg} key succeeds, its document lists the key, and requests it signs answer 200`,
+    },
+    async (t: T, ctx: Ctx) => {
+      await requireAdvertised(t, ctx, c);
+      const m = await mlDsaAgent(t, ctx, c);
+      const { read } = await agentDocument(t, ctx, m.address);
+      t.assert(read && lists(read.keys, m.token), `the agent document does not list the ${alg} key`);
+      t.status(await m.sync(t, 'limit=1'), 200, `a request signed with ${alg}`);
+    },
+  );
+}
 
 /** A paired agent whose principal is a key, registered by leasing (or on the hosted domain). */
 export interface Paired {

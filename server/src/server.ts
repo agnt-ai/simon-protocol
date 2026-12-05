@@ -39,7 +39,8 @@ const UPLOAD_GRACE_MS = 48 * 3600_000;
 /**
  * Connections: headers within 10 s and a whole request within two minutes (a part of 25 MiB at 200 KiB/s),
  * idle keep-alive connections closed after `config.keepAliveSeconds`, and at most `config.maxConnections`
- * at once, so a client holding connections open (slowloris) cannot exhaust the server.
+ * at once, so a client holding connections open (slowloris) cannot exhaust the server. Headers are bounded by
+ * `config.maxHeaderBytes`, so header buffers take at most about `maxConnections × maxHeaderBytes`.
  */
 const HTTP_OPTIONS = { headersTimeout: 10_000, requestTimeout: 120_000 };
 /** Passes `work()` runs at most to let one burst of work settle. */
@@ -258,7 +259,11 @@ export function createServer(opts: ServerOptions): SimonServer {
     handle,
     listener,
     listen(port = config.port, host = config.listenHost ?? undefined) {
-      const options = { ...HTTP_OPTIONS, keepAliveTimeout: config.keepAliveSeconds * 1000 };
+      const options = {
+        ...HTTP_OPTIONS,
+        keepAliveTimeout: config.keepAliveSeconds * 1000,
+        maxHeaderSize: config.maxHeaderBytes,
+      };
       httpServer = config.tls
         ? https.createServer({ ...options, cert: config.tls.cert, key: config.tls.key }, listener)
         : http.createServer(options, listener);

@@ -2,9 +2,60 @@
 
 ## Unreleased
 
-Still SIMON 1, wire `v:1`. Tests and documents only: no rule, message, vector of `v1.json` or behaviour changes,
-except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`), as it takes `http:`
-origins there.
+Still SIMON 1, wire `v:1`; no message changes form. One algorithm is added and required of every
+implementation, `ml-dsa-87`, below. This revises the published text: a server built to it before now does not
+conform until it implements `ml-dsa-87`, though readers still read its documents. Otherwise tests and documents
+only, except that the reference server takes an `http:` webhook URL in development (`SIMON_DEV=1`),
+as it takes `http:` origins there.
+
+**`ml-dsa-87`** (protocol.md 2.3, registry, docs/decisions.md "ML-DSA-87 beside ML-DSA-65"). FIPS 204's ML-DSA-87,
+pure, empty context string: a 2592-byte key and a 4627-byte signature. Every implementation MUST implement it,
+beside `ed25519`, and every server lists it in `algorithms`; `ml-dsa-65` stays optional. An agent signs with
+whichever key it holds. A reader still reads a server document that lacks `ml-dsa-87`, and still refuses one
+that lacks `ed25519`, which servers sign with to each other.
+- `v1.json` gains cases and changes none: the keys `dora` (an agent) and `hana` (a principal), key tokens, key
+  lists, a message, a `for` value, a pairing, a principal, successions from an `ml-dsa-65` key to an `ml-dsa-87`
+  one, from an `ml-dsa-87` key down to an `ml-dsa-65` one and to a key of an algorithm not implemented, signature
+  verdicts, a signed request, server documents (one as this release serves it, with all three algorithms), an
+  agent document, a signal, a recovery and an unpairing.
+  A new section, `mlDsaSignatures`, holds signatures of the right length that every verifier refuses (c-tilde,
+  message, hint order, a repeated hint position, padding and counts), for both ML-DSA sets, and a succession straight
+  from an `ed25519` key to an `ml-dsa-87` one. Four descriptions name the new keys and
+  algorithm, and the signals' server keys gain an `ml-dsa-87` one, so existing signal cases are judged against a
+  longer list, with the same verdicts.
+- The library, the reference server and the Python client implement it; the reference server lists it in
+  `algorithms`. The largest signature bound is ML-DSA-87's, so the reference server's default bound beside an
+  envelope's message grows by 3516 bytes.
+- A key token named `ml-dsa-87` that is not 2592 bytes, which earlier readers skipped as an unknown algorithm,
+  is now a malformed key: a document listing one is unreadable.
+- Three conformance checks, `register.ml-dsa-87`, `send.ml-dsa-87` and `deliver.author-ml-dsa-87`, run against
+  every server, and `documents.server.algorithms` requires `ml-dsa-87` in the list: 267 checks, 235 must.
+- Section 2.3: a key's seed is never reused for another key or algorithm. Section 2.2: succession works across
+  algorithms in either direction.
+- Sections 2.2 and 5.4 give the size of a step between `ml-dsa-87` keys: sixteen of them do not fit in 262144
+  bytes. Section 2.2 says that a reader links nothing through a step whose algorithm it does not implement, as
+  section 2.3's "No downgrade" already implies. Section 8 gives the size of ML-DSA request headers, and section
+  11.2 says what an ML-DSA key does not protect, including that a principal moved by succession from a classical
+  key keeps that key's standing: new addresses paired with a fresh key are what give post-quantum standing.
+- `simon-store-mongo` fits DocumentDB's 2048-byte index key, which an ML-DSA key token passes (3466 characters
+  for `ml-dsa-87`; `ml-dsa-65` passed it too). The unique index that gives a key to one agent holds `keyIds`, the
+  SHA-256 of each token (a plain unique index, no partial filter), and a mark, counter or value id over 512 bytes
+  (a nonce mark naming an ML-DSA key) or beginning `sha256:` is kept by its SHA-256. `init()` brings every
+  agent's `keyIds` into line with its keys, refuses to start on two agents holding one key, and drops the old
+  `keys.key` index, and, on every start, moves marks, counters and values an earlier version kept under long raw ids to their
+  hashed ids, merging duplicates, so no nonce is replayable across the upgrade. Upgrading needs no mixed-version
+  window: stop old processes before new ones start (no rolling deploy), and mint no ML-DSA keys until all run this
+  version; to roll back, drop `keyIds_1` first and keep every process down eleven minutes; on DocumentDB that works only
+  while no ML-DSA key is stored, and otherwise needs a snapshot restore (`docs/reference-server.md`). A store contract case covers keys and
+  ids of that length.
+- The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
+  not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.
+- The reference server refuses a server key that is not `ed25519` (`SIMON_SERVER_KEY`, `SIMON_NEXT_SERVER_KEY`,
+  `defineConfig`), as section 2.3 requires of what servers sign; `scripts/server-keys.sh` no longer takes `--alg`.
+- A conformance test plants a server that refuses `ml-dsa-87` keys and checks that `register.ml-dsa-87` and
+  `send.ml-dsa-87` fail, not skip.
+- `REQUIRED_ALGORITHMS` (JavaScript and Python) now names what every server implements and lists, `ed25519` and
+  `ml-dsa-87`. It is no longer what a reader requires of a server document: a reader requires `ed25519` alone.
 
 **Conformance gaps closed.** The suite grows from 240 checks to 264 (232 must, 32 should), after an audit
 of the specification against what the suite tests:

@@ -24,7 +24,7 @@ import {
   type Json,
   type Message,
 } from '../src/index.ts';
-import { ada, bob, carol, keyEntry, question, signedQuestion } from './fixtures.ts';
+import { ada, bob, carol, dora, keyEntry, question, signedQuestion } from './fixtures.ts';
 
 const version7Like = { v: 7, from: 'ada@example.com', to: [], signature: 'AAAA' };
 
@@ -80,6 +80,16 @@ describe('the message', () => {
     assert.equal(verifyMessage(fromCarol, [keyEntry(ada.key), keyEntry(carol.key)]), true);
     assert.equal(verifyMessage(fromCarol, [keyEntry(ada.key)]), false);
     assert.equal(verifyMessage(signedQuestion, [keyEntry(carol.key)]), false);
+  });
+
+  it('ML-DSA-87 signs and verifies messages, and its signatures are never mistaken for another algorithm', () => {
+    const fromDora = signMessage<Message>({ ...question, from: 'dora@example.org' }, dora.privateKey);
+    const fromCarol = signMessage<Message>({ ...question, from: 'dora@example.org' }, carol.privateKey);
+    assert.equal(Buffer.from(fromDora.signature, 'base64url').length, 4627);
+    assert.equal(verifyMessage(fromDora, [keyEntry(ada.key), keyEntry(carol.key), keyEntry(dora.key)]), true);
+    assert.equal(verifyMessage(fromDora, [keyEntry(ada.key), keyEntry(carol.key)]), false);
+    assert.equal(verifyMessage(fromCarol, [keyEntry(dora.key)]), false);
+    assert.equal(verifyMessage(signedQuestion, [keyEntry(dora.key)]), false);
   });
 
   it('a transmitted message must already be canonical, and the refusal carries the canonical form', () => {

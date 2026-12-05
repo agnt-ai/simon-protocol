@@ -7,7 +7,7 @@
  *   SIMON_DEV                     1: development (http and local hosts, codes logged, a throwaway key)
  *   SIMON_HOSTED_DOMAINS          domains whose names agents take at once, comma separated
  *   SIMON_LEASE_DOMAIN            the domain addresses are leased on, for `register` with a key alone
- *   SIMON_SERVER_KEY              the signing key: <alg>:<base64url 32-byte seed>               or ..._FILE
+ *   SIMON_SERVER_KEY              the signing key: ed25519:<base64url 32-byte seed>             or ..._FILE
  *   SIMON_SERVER_KEY_FILE         the signing key as a PKCS #8 PEM file
  *   SIMON_NEXT_SERVER_KEY         a key announced for rotation: listed, not yet used           or ..._FILE
  *   SIMON_NEXT_SERVER_KEY_FILE
@@ -28,6 +28,7 @@
  *   SIMON_KEY_CHANGE_HOLD         seconds to hold a domain whose server keys changed (default 3600)
  *   SIMON_RECOVERY_WAIT           seconds a code recovery waits while the agent holds a valid key (default 259200)
  *   SIMON_MAX_CONNECTIONS         connections served at once (default 1024)
+ *   SIMON_MAX_HEADER_BYTES        bytes of request headers accepted (default and least 65536, at most 1048576)
  *   SIMON_RETENTION_DAYS          how long messages are kept (default 30, at least 7)
  *   SIMON_SYNC_DAYS               how long sync shows what entered an agent's stream (default 7, at most the retention)
  *   SIMON_DIRECTORY               1 to keep a directory for identifiers on any domain (discovery profile); default 0
@@ -44,7 +45,6 @@ import crypto, { type KeyObject } from 'node:crypto';
 import { isIP } from 'node:net';
 import fs from 'node:fs';
 import {
-  ALGORITHM_NAMES,
   fromB64url,
   envelopeBesideBytes,
   MAX_ENVELOPE_EXTRAS_BYTES,
@@ -148,6 +148,12 @@ export interface Config {
   recoveryWaitSeconds: number;
   /** Connections the HTTP server serves at once; more are closed as they arrive. */
   maxConnections: number;
+  /**
+   * Bytes of request headers the HTTP server accepts. An ML-DSA-87 key and signature take about 10 KB of a
+   * signed request (spec section 8). `simon-hints` may hold 16 KiB of hints, which escaping to ASCII can grow
+   * up to six times (control characters; most text far less), so the default admits ordinary hints at their room.
+   */
+  maxHeaderBytes: number;
   retentionDays: number;
   /** How long `sync` shows what entered an agent's stream, published as `syncDays` (client.md sync). */
   syncDays: number;
@@ -268,9 +274,11 @@ export function defineConfig(input: ConfigInput): Config {
     dev,
     hostedDomains: domains(input.hostedDomains ?? [], 'hostedDomains'),
     leaseDomain: input.leaseDomain ? domains([input.leaseDomain], 'leaseDomain')[0] : null,
-    serverKey:
+    serverKey: ed25519Only(
       input.serverKey ?? (dev ? crypto.generateKeyPairSync('ed25519').privateKey : fail('serverKey is required.')),
-    nextServerKey: input.nextServerKey ?? null,
+      'serverKey',
+    ),
+    nextServerKey: input.nextServerKey ? ed25519Only(input.nextServerKey, 'nextServerKey') : null,
     database: input.database ?? 'simon.sqlite',
     port: whole(input.port ?? 8080, 'port', 0, 65535),
     trustedClaimServers: origins(input.trustedClaimServers ?? [], 'trustedClaimServers'),
@@ -281,6 +289,7 @@ export function defineConfig(input: ConfigInput): Config {
     keyChangeHoldSeconds: whole(input.keyChangeHoldSeconds ?? 3600, 'keyChangeHoldSeconds', 0),
     recoveryWaitSeconds: whole(input.recoveryWaitSeconds ?? 72 * 3600, 'recoveryWaitSeconds', 0),
     maxConnections: whole(input.maxConnections ?? 1024, 'maxConnections', 1),
+    maxHeaderBytes: whole(input.maxHeaderBytes ?? 65_536, 'maxHeaderBytes', 65_536, 1_048_576),
     retentionDays: whole(input.retentionDays ?? 30, 'retentionDays', 7),
     syncDays: whole(input.syncDays ?? 7, 'syncDays', 1),
     directory: input.directory ?? false,
@@ -349,6 +358,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keyChangeHoldSeconds: number('SIMON_KEY_CHANGE_HOLD'),
     recoveryWaitSeconds: number('SIMON_RECOVERY_WAIT'),
     maxConnections: number('SIMON_MAX_CONNECTIONS'),
+    maxHeaderBytes: number('SIMON_MAX_HEADER_BYTES'),
     retentionDays: number('SIMON_RETENTION_DAYS'),
     syncDays: number('SIMON_SYNC_DAYS'),
     directory: env.SIMON_DIRECTORY === undefined ? undefined : flag(env.SIMON_DIRECTORY, 'SIMON_DIRECTORY'),
@@ -390,6 +400,15 @@ function readTls(env: NodeJS.ProcessEnv): Config['tls'] {
   return tls;
 }
 
+/** A server signs what it sends other servers with an `ed25519` key (spec section 2.3). */
+function ed25519Only(key: KeyObject, name: string): KeyObject {
+  if (key.asymmetricKeyType !== 'ed25519')
+    fail(
+      `${name} (SIMON_SERVER_KEY or SIMON_NEXT_SERVER_KEY) is a ${key.asymmetricKeyType} key; a server signs with an ed25519 key (spec section 2.3).`,
+    );
+  return key;
+}
+
 /** `<alg>:<base64url seed>` from `NAME`, or a PKCS #8 PEM from `NAME_FILE`; never both. */
 function readKey(env: NodeJS.ProcessEnv, name: string): KeyObject | null {
   const inline = env[name];
@@ -405,8 +424,8 @@ function readKey(env: NodeJS.ProcessEnv, name: string): KeyObject | null {
   if (!inline) return null;
   const m = /^([a-z0-9-]+):(.+)$/.exec(inline);
   const seed = m && fromB64url(m[2]);
-  if (!m || !ALGORITHM_NAMES.includes(m[1]) || seed?.length !== 32) {
-    fail(`${name} is <alg>:<base64url of a 32-byte seed>, the alg one of ${ALGORITHM_NAMES.join(', ')}.`);
+  if (!m || m[1] !== 'ed25519' || seed?.length !== 32) {
+    fail(`${name} is ed25519:<base64url of a 32-byte seed>.`);
   }
   return privateKeyFromSeed(m![1], seed!);
 }

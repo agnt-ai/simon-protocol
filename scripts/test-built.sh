@@ -2,7 +2,7 @@
 # The six packed packages (scripts/pack.ts), checked on the Node that runs this script, as a consumer
 # gets them: installed from their tarballs into an empty project (with the MongoDB driver and
 # mongodb-memory-server at the versions of the lockfile, the store's peers), the libraries imported by name
-# through every export, their declarations read by TypeScript, both algorithms signing and verifying, a
+# through every export, their declarations read by TypeScript, every algorithm signing and verifying, a
 # server on MongoDB answering its health check without loading node:sqlite, the `simon-server`, `simon` and
 # `simon-mcp` binaries run, and every package's own suite, the test vectors and the Store contract on
 # MongoDB among them, run against the compiled files.
@@ -37,7 +37,7 @@ import * as provenance from '@agnt-sdk/simon-client/provenance';
 import * as wait from '@agnt-sdk/simon-client/wait';
 import * as workspace from '@agnt-sdk/simon-client/workspace';
 
-for (const alg of ['ed25519', 'ml-dsa-65'] as const) {
+for (const alg of ['ed25519', 'ml-dsa-65', 'ml-dsa-87'] as const) {
   const { privateKey, key } = generateKey(alg);
   const bytes = canonicalize({ alg, text: 'hello' });
   assert.ok(verify(key, bytes, sign(privateKey, bytes)), `${alg} signs and verifies`);
@@ -49,7 +49,7 @@ assert.equal(typeof SimonError, 'function');
 for (const f of [loadConfig, storeContract, retractionCapacityContract, insertOnce, isDuplicate, freshDb, stopMongo])
   assert.equal(typeof f, 'function');
 for (const C of [Clock, FakeDns, FakeNet]) assert.equal(typeof C, 'function');
-console.log('test-built: the packages import by name, and both algorithms sign and verify');
+console.log('test-built: the packages import by name, and every algorithm signs and verifies');
 
 // A server on MongoDB: node:sqlite is never loaded, until a SqliteStore is made.
 const sqliteLoaded = () => (process as unknown as { moduleLoadList: string[] }).moduleLoadList.some(m => /sqlite/.test(m));

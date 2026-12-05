@@ -36,7 +36,7 @@ describe('documents (spec section 4)', async () => {
     const res = await ada.request('GET', '/simon/server', { sign: false });
     const doc = readServerDocument(res.bytes, alpha.origin, fed.clock.now());
     assert.ok(doc, 'readable');
-    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65']);
+    assert.deepEqual(doc.algorithms, ['ed25519', 'ml-dsa-65', 'ml-dsa-87']);
     assert.equal(doc.keys.length, 2);
     assert.equal(doc.keys[1].key, keyToken(next), 'the announced key is listed before it signs');
     assert.deepEqual(doc.limits, {
@@ -221,38 +221,40 @@ describe('documents (spec section 4)', async () => {
     assert.equal(res.status, 503, 'all still-valid keys must fit together or publication fails closed');
   });
 
-  it('bounds retained post-quantum history by both total key count and final signed bytes', async () => {
-    const pq = (revoked: string | null) => ({
-      key: generateKey('ml-dsa-65').key,
-      added: '2026-10-01T00:00:00.000Z',
-      revoked,
+  for (const alg of ['ml-dsa-65', 'ml-dsa-87'] as const) {
+    it(`bounds retained ${alg} history by both total key count and final signed bytes`, async () => {
+      const pq = (revoked: string | null) => ({
+        key: generateKey(alg).key,
+        added: '2026-10-01T00:00:00.000Z',
+        revoked,
+      });
+      const keys = [...Array.from({ length: 60 }, () => pq('2026-10-02T00:00:00.000Z')), pq(null)];
+      await alpha.store.createAgent({
+        address: `${alg}@alpha.test`,
+        kind: 'solo',
+        principal: null,
+        keys,
+        mailbox: false,
+        createdAt: '2026-10-01T00:00:00.000Z',
+        retiredAt: null,
+      });
+      const res = await ada.request('GET', `/simon/agents/${alg}@alpha.test`, { sign: false });
+      assert.ok(res.bytes.length <= 131072, `${res.bytes.length} bytes`);
+      const listed = res.json.keys.map((k: { key: string }) => k.key);
+      assert.equal(listed.length, 32);
+      assert.deepEqual(
+        listed,
+        keys.slice(-listed.length).map(k => k.key),
+        'the newest kept, the active key among them',
+      );
+      const server = readServerDocument(
+        (await ada.request('GET', '/simon/server', { sign: false })).bytes,
+        alpha.origin,
+        fed.clock.now(),
+      )!;
+      assert.ok(readAgentDocument(res.bytes, `${alg}@alpha.test`, server.keys, fed.clock.now()), 'readable');
     });
-    const keys = [...Array.from({ length: 60 }, () => pq('2026-10-02T00:00:00.000Z')), pq(null)];
-    await alpha.store.createAgent({
-      address: 'pq@alpha.test',
-      kind: 'solo',
-      principal: null,
-      keys,
-      mailbox: false,
-      createdAt: '2026-10-01T00:00:00.000Z',
-      retiredAt: null,
-    });
-    const res = await ada.request('GET', '/simon/agents/pq@alpha.test', { sign: false });
-    assert.ok(res.bytes.length <= 131072, `${res.bytes.length} bytes`);
-    const listed = res.json.keys.map((k: { key: string }) => k.key);
-    assert.equal(listed.length, 32);
-    assert.deepEqual(
-      listed,
-      keys.slice(-listed.length).map(k => k.key),
-      'the newest kept, the active key among them',
-    );
-    const server = readServerDocument(
-      (await ada.request('GET', '/simon/server', { sign: false })).bytes,
-      alpha.origin,
-      fed.clock.now(),
-    )!;
-    assert.ok(readAgentDocument(res.bytes, 'pq@alpha.test', server.keys, fed.clock.now()), 'readable');
-  });
+  }
 });
 
 describe('public messages (publishing profile, section 1)', async () => {

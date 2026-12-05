@@ -1138,10 +1138,12 @@ describe('register (client.md)', async () => {
       assert.ok(!own.json.detail.includes(ada.address));
     });
 
-    it('registers and sends with an ML-DSA-65 key', async () => {
-      const a = alpha.newAgent('ml-dsa-65');
-      assert.equal((await a.register({ address: 'pq@alpha.test' })).status, 200);
-      assert.equal((await a.send(a.message(['ada@alpha.test'], 'post-quantum'))).status, 200);
-    });
+    for (const alg of ['ml-dsa-65', 'ml-dsa-87'] as const) {
+      it(`registers and sends with an ${alg} key`, async () => {
+        const a = alpha.newAgent(alg);
+        assert.equal((await a.register({ address: `${alg}@alpha.test` })).status, 200);
+        assert.equal((await a.send(a.message(['ada@alpha.test'], 'post-quantum'))).status, 200);
+      });
+    }
   });
 });

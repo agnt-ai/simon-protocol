@@ -32,7 +32,7 @@ Every variable, read once at startup; an invalid value throws. Source: `src/conf
 | `SIMON_DEV` | `1`: development. http and local hosts allowed, register codes logged, a throwaway key when none is set | `0` |
 | `SIMON_HOSTED_DOMAINS` | Domains whose names agents take at once, comma separated | none |
 | `SIMON_LEASE_DOMAIN` | Domain for leased addresses (`register` with a key alone) | none |
-| `SIMON_SERVER_KEY` / `_FILE` | Signing key: `<alg>:<base64url 32-byte seed>` (`scripts/server-keys.sh` makes one), or a PKCS #8 PEM file | required outside dev |
+| `SIMON_SERVER_KEY` / `_FILE` | Signing key: `ed25519:<base64url 32-byte seed>` (`scripts/server-keys.sh` makes one), or an Ed25519 PKCS #8 PEM file; a server signs with ed25519 (spec 2.3) | required outside dev |
 | `SIMON_NEXT_SERVER_KEY` / `_FILE` | Announced next key: listed, not used. List it 10 minutes before swapping it in | none |
 | `SIMON_DB` | sqlite file; `:memory:` for none | `simon.sqlite` |
 | `SIMON_PORT` | Port | `8080` |
@@ -50,6 +50,7 @@ Every variable, read once at startup; an invalid value throws. Source: `src/conf
 | `SIMON_KEY_CHANGE_HOLD` | Seconds to hold a domain whose server signs with a key it was not seen to vouch for (spec 11.1) | `3600` |
 | `SIMON_RECOVERY_WAIT` | Seconds a recovery by code waits while the agent still holds a valid key; the agent is told, and the address is sent a code that cancels it | `259200` (72 h) |
 | `SIMON_MAX_CONNECTIONS` | Connections served at once | `1024` |
+| `SIMON_MAX_HEADER_BYTES` | Bytes of request headers accepted, from 65536 to 1048576. An ML-DSA-87 signed request takes about 10 KB of headers before `simon-hints`, whose 16 KiB of hints can grow up to six times when escaped to ASCII (control characters); header buffers take at most about this times `SIMON_MAX_CONNECTIONS` (64 MiB at the defaults) | `65536` |
 | `SIMON_RETENTION_DAYS` | Days messages are kept (at least 7) | `30` |
 | `SIMON_DIRECTORY` | `1` keeps a directory for email addresses on any domain (discovery profile); it always lists those of domains it serves | `0` |
 | `SIMON_DEV_RESOLVE` | Development only: `domain=origin,...` answered without DNS | none |
