@@ -45,7 +45,8 @@ that lacks `ed25519`, which servers sign with to each other.
   `keys.key` index, and, on every start, moves marks, counters and values an earlier version kept under long raw ids to their
   hashed ids, merging duplicates, so no nonce is replayable across the upgrade. Upgrading needs no mixed-version
   window: stop old processes before new ones start (no rolling deploy), and mint no ML-DSA keys until all run this
-  version; to roll back, drop `keyIds_1` first and keep every process down eleven minutes (`docs/reference-server.md`). A store contract case covers keys and
+  version; to roll back, drop `keyIds_1` first and keep every process down eleven minutes; on DocumentDB that works only
+  while no ML-DSA key is stored, and otherwise needs a snapshot restore (`docs/reference-server.md`). A store contract case covers keys and
   ids of that length.
 - The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
   not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.

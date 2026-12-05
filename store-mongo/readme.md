@@ -75,7 +75,11 @@ writing after the upgrade leaves keys the new index does not hold until the next
 starting again rebuilds the index on `keys.key`, which DocumentDB refuses once an ML-DSA key is stored. Mint no
 ML-DSA keys until every process runs this version. To roll back to an earlier version, drop the `keyIds_1`
 index first: an earlier version writes agents without `keyIds`, which the index refuses after the first. On DocumentDB, a rollback works only while no ML-DSA key is stored: the earlier version rebuilds the
-index on `keys.key`, which refuses an ML-DSA key token, so retire those keys before rolling back.
+index on `keys.key`, which refuses an ML-DSA key token, and no operation of the store removes a token from an
+agent's keys (revoking or retiring only marks it). Once any agent stores an ML-DSA key, which any agent holding its
+own key can do as soon as this version serves, the way back is a restore from a snapshot taken before the upgrade.
+Start one process first and let its `init()` finish before starting the rest: concurrent first starts can add a
+counter that the upgrade moves twice (it only ever counts more, never less).
 `init()` reads every agent document on each start, to keep `keyIds` in line.
 
 An earlier version stored a mark, counter or value whose id passes 512 bytes under that raw id (on DocumentDB only
