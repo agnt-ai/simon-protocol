@@ -93,6 +93,7 @@ describe('configuration', () => {
       { SIMON_SYNC_DAYS: '0' },
       { SIMON_SYNC_DAYS: '31' },
       { SIMON_MAX_HEADER_BYTES: '32768' },
+      { SIMON_MAX_HEADER_BYTES: '2000000' },
       { SIMON_DEV: 'yes' },
       { SIMON_DEV_RESOLVE: 'peer.test=http://127.0.0.1:9999' },
       { SIMON_TRUSTED_NETWORKS: '0.0.0.0/0' },

@@ -565,6 +565,27 @@ export class MongoStore implements Store {
           );
       await insertOnce(() => this.#values.insertOne({ _id: checkpoint, value: 'true', expires: null }), '_id');
     }
+    // Marks, counters and values an earlier version kept under a long raw id move to the id's SHA-256 before
+    // anything is served, so a nonce marked just before the upgrade is still seen as used just after it. Once,
+    // behind a checkpoint. DocumentDB could never store such an id, so there it finds nothing to move.
+    const scopedIds = scoped('migration', 'scoped-ids-v1');
+    if (!(await this.#values.findOne({ _id: scopedIds }))) {
+      for (const collection of [this.#marks, this.#counters, this.#values]) {
+        for await (const { _id: raw } of collection.find({}, { projection: { _id: 1 } })) {
+          const at = raw.indexOf('\n');
+          if (at < 0 || Buffer.byteLength(raw.slice(at + 1)) <= MAX_SCOPED_ID_BYTES) continue;
+          const doc = await collection.findOne({ _id: raw });
+          if (!doc) continue;
+          const { _id, ...rest } = doc;
+          await insertOnce(
+            () => collection.insertOne({ ...rest, _id: scoped(raw.slice(0, at), raw.slice(at + 1)) }),
+            '_id',
+          );
+          await collection.deleteOne({ _id: raw });
+        }
+      }
+      await insertOnce(() => this.#values.insertOne({ _id: scopedIds, value: 'true', expires: null }), '_id');
+    }
     await this.#bootstrapRetractions();
     // Older public records receive listing-only positions in their previous publication order. They are
     // not asserted to be sent history: the old schema did not record enough authority to reconstruct it.

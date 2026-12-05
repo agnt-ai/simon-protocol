@@ -77,10 +77,9 @@ ML-DSA keys until every process runs this version. To roll back to an earlier ve
 index first: an earlier version writes agents without `keyIds`, which the index refuses after the first.
 `init()` reads every agent document on each start, to keep `keyIds` in line.
 
-On MongoDB (not DocumentDB, which never held them), a mark, counter or value an earlier version stored under an
-id over 512 bytes is not found after the upgrade. For nonce marks naming an `ml-dsa-65` key, keep the new
-processes down at least five minutes after the old ones stop, so a request signed before the upgrade cannot be
-replayed after it; pending registration codes for such keys are asked for again.
+On MongoDB (not DocumentDB, which never held them), an earlier version stored a mark, counter or value whose id
+passes 512 bytes under that raw id. The first `init()` of this version moves each to its hashed id before serving,
+once, so a nonce used just before the upgrade is still refused just after it.
 
 ## Several processes on one database
 
