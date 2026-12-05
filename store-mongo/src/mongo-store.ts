@@ -565,26 +565,29 @@ export class MongoStore implements Store {
           );
       await insertOnce(() => this.#values.insertOne({ _id: checkpoint, value: 'true', expires: null }), '_id');
     }
-    // Marks, counters and values an earlier version kept under a long raw id move to the id's SHA-256 before
-    // anything is served, so a nonce marked just before the upgrade is still seen as used just after it. Once,
-    // behind a checkpoint. DocumentDB could never store such an id, so there it finds nothing to move.
-    const scopedIds = scoped('migration', 'scoped-ids-v1');
-    if (!(await this.#values.findOne({ _id: scopedIds }))) {
-      for (const collection of [this.#marks, this.#counters, this.#values]) {
-        for await (const { _id: raw } of collection.find({}, { projection: { _id: 1 } })) {
-          const at = raw.indexOf('\n');
-          if (at < 0 || Buffer.byteLength(raw.slice(at + 1)) <= MAX_SCOPED_ID_BYTES) continue;
-          const doc = await collection.findOne({ _id: raw });
-          if (!doc) continue;
-          const { _id, ...rest } = doc;
-          await insertOnce(
-            () => collection.insertOne({ ...rest, _id: scoped(raw.slice(0, at), raw.slice(at + 1)) }),
-            '_id',
-          );
-          await collection.deleteOne({ _id: raw });
-        }
+    // Marks, counters and values an earlier version kept under a raw id over 512 bytes move to the id's SHA-256
+    // before anything is served, so a nonce marked just before an upgrade is still seen as used just after it.
+    // This runs on every start, so a return after a rollback is covered too; expiry keeps these collections
+    // small. Where a hashed record is already there, the two merge: a mark keeps the later expiry, a counter
+    // adds the counts, a value keeps the hashed one.
+    const merges = [
+      [this.#marks, (d: Expiring) => ({ $max: { expires: d.expires } })],
+      [this.#counters, (d: Expiring) => ({ $inc: { n: d.n ?? 0 }, $max: { expires: d.expires } })],
+      [this.#values, () => null],
+    ] as const;
+    for (const [collection, merge] of merges) {
+      for await (const { _id: raw } of collection.find({}, { projection: { _id: 1 } })) {
+        const at = raw.indexOf('\n');
+        if (at < 0 || Buffer.byteLength(raw.slice(at + 1)) <= MAX_SCOPED_ID_BYTES) continue;
+        const doc = await collection.findOne({ _id: raw });
+        if (!doc) continue;
+        const { _id, ...rest } = doc;
+        const hashed = scoped(raw.slice(0, at), raw.slice(at + 1));
+        const update = merge(doc);
+        if (!(await insertOnce(() => collection.insertOne({ ...rest, _id: hashed }), '_id')) && update)
+          await collection.updateOne({ _id: hashed }, update as never);
+        await collection.deleteOne({ _id: raw });
       }
-      await insertOnce(() => this.#values.insertOne({ _id: scopedIds, value: 'true', expires: null }), '_id');
     }
     await this.#bootstrapRetractions();
     // Older public records receive listing-only positions in their previous publication order. They are

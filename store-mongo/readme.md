@@ -77,9 +77,12 @@ ML-DSA keys until every process runs this version. To roll back to an earlier ve
 index first: an earlier version writes agents without `keyIds`, which the index refuses after the first.
 `init()` reads every agent document on each start, to keep `keyIds` in line.
 
-On MongoDB (not DocumentDB, which never held them), an earlier version stored a mark, counter or value whose id
-passes 512 bytes under that raw id. The first `init()` of this version moves each to its hashed id before serving,
-once, so a nonce used just before the upgrade is still refused just after it.
+An earlier version stored a mark, counter or value whose id passes 512 bytes under that raw id (on DocumentDB only
+up to its 2048-byte index key). Every `init()` of this version moves each such record to its hashed id before
+serving, merging with a hashed record already there (a mark keeps the later expiry, a counter adds the counts), so a
+nonce used just before an upgrade is still refused just after it. Expiry keeps the scan small. Rolling back is the
+other direction: the earlier version cannot see hashed marks, so keep every process down for eleven minutes (a
+signed request stays valid about ten) before an earlier version starts, as well as dropping `keyIds_1`.
 
 ## Several processes on one database
 

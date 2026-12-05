@@ -42,10 +42,10 @@ that lacks `ed25519`, which servers sign with to each other.
   SHA-256 of each token (a plain unique index, no partial filter), and a mark, counter or value id over 512 bytes
   (a nonce mark naming an ML-DSA key) or beginning `sha256:` is kept by its SHA-256. `init()` brings every
   agent's `keyIds` into line with its keys, refuses to start on two agents holding one key, and drops the old
-  `keys.key` index, and moves marks, counters and values an earlier version kept under long raw ids (possible on
-  MongoDB) to their hashed ids, once, so no nonce is replayable across the upgrade. Upgrading needs no mixed-version
+  `keys.key` index, and, on every start, moves marks, counters and values an earlier version kept under long raw ids to their
+  hashed ids, merging duplicates, so no nonce is replayable across the upgrade. Upgrading needs no mixed-version
   window: stop old processes before new ones start (no rolling deploy), and mint no ML-DSA keys until all run this
-  version; to roll back, drop `keyIds_1` first (`docs/reference-server.md`). A store contract case covers keys and
+  version; to roll back, drop `keyIds_1` first and keep every process down eleven minutes (`docs/reference-server.md`). A store contract case covers keys and
   ids of that length.
 - The reference server accepts request headers up to `SIMON_MAX_HEADER_BYTES`, 64 KiB by default and at least,
   not Node's 16 KiB, so an `ml-dsa-87` signed send keeps the room `simon-hints` has.

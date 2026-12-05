@@ -204,11 +204,17 @@ describe('MongoStore keys within DocumentDB bounds', () => {
     assert.equal(await store.mark('nonce', id, '2099-01-01T00:00:00Z', now), false, 'and cannot be used again');
     assert.equal(await store.count('rate', id, '2099-01-01T00:00:00Z', now), 4, 'a counter keeps counting');
     assert.deepEqual(await store.value('code', id, now), { n: 1 }, 'a value is still read');
+    const longRaw = (doc: { _id: unknown }) => Buffer.byteLength(String(doc._id).split('\n').slice(1).join('\n')) > 512;
     for (const name of ['core.marks', 'core.counters', 'core.values'])
-      for (const doc of await db.collection(name).find().toArray())
-        assert.ok(Buffer.byteLength(String(doc._id)) < 2048, `${name} still holds a long raw id`);
+      assert.equal((await db.collection(name).find().toArray()).filter(longRaw).length, 0, `${name} keeps a raw id`);
+    // Back from a rollback: the earlier version wrote a live raw mark beside an expired hashed one, and counted on.
+    const hashed = (scope: string) => `${scope}\nsha256:${sha256Hex(id)}`;
+    await db.collection('core.marks').updateOne({ _id: hashed('nonce') as never }, { $set: { expires: new Date(0) } });
+    await db.collection('core.marks').insertOne({ _id: `nonce\n${id}` as never, expires: future });
+    await db.collection('core.counters').insertOne({ _id: `rate\n${id}` as never, n: 2, expires: future });
     await new MongoStore(db).init();
-    assert.equal(await store.marked('nonce', id, now), true, 'a second start changes nothing');
+    assert.equal(await store.marked('nonce', id, now), true, 'the later expiry wins');
+    assert.equal(await store.count('rate', id, '2099-01-01T00:00:00Z', now), 7, 'the counts add');
     await store.close();
   });
 
