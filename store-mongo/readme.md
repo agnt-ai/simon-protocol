@@ -74,7 +74,8 @@ Upgrading from a version before `keyIds`: stop every old process before a new on
 writing after the upgrade leaves keys the new index does not hold until the next `init()`, and an old process
 starting again rebuilds the index on `keys.key`, which DocumentDB refuses once an ML-DSA key is stored. Mint no
 ML-DSA keys until every process runs this version. To roll back to an earlier version, drop the `keyIds_1`
-index first: an earlier version writes agents without `keyIds`, which the index refuses after the first.
+index first: an earlier version writes agents without `keyIds`, which the index refuses after the first. On DocumentDB, a rollback works only while no ML-DSA key is stored: the earlier version rebuilds the
+index on `keys.key`, which refuses an ML-DSA key token, so retire those keys before rolling back.
 `init()` reads every agent document on each start, to keep `keyIds` in line.
 
 An earlier version stored a mark, counter or value whose id passes 512 bytes under that raw id (on DocumentDB only
